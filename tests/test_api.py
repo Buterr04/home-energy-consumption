@@ -93,7 +93,8 @@ def test_average_breakdown_and_report(
     )
     assert average.status_code == 200
     assert average.json()["items"]
-    assert average.json()["items"][0]["expected_households"] == 3
+    # Default scope is "all", so every seeded household is expected (5 in fixtures).
+    assert average.json()["items"][0]["expected_households"] == 5
     assert set(average.json()["meta"]) == {
         "unit",
         "excluded_appliance_ids",
@@ -137,119 +138,85 @@ def test_model_info_and_prediction(
         "/api/v1/ai/model", headers=auth_headers(demo_token)
     )
     assert info.status_code == 200
-    assert info.json()["version"] == "test-linear"
-    assert info.json()["level_model"] == "LinearRegression"
-    assert info.json()["shape_model"] == "LinearRegression"
+    model = info.json()
+    assert model["version"] == "test-refit"
+    assert "lag1" in model["features"]
+    assert model["metrics"]["mae"] == 1.508
+    assert abs(model["weights"]["prev"] - 0.4346) < 1e-9
+    assert model["gap_start"] == 2
 
     prediction = client.post(
         "/api/v1/ai/predict",
-        json={
-            "household_id": 1,
-            "forecast_monthly_temp_c": 4.0,
-            "month": 1,
-            "household_size": 3,
-        },
+        json={"household_id": 1},
         headers=auth_headers(demo_token),
     )
     assert prediction.status_code == 200
     body = prediction.json()
-    assert body["predicted_avg_daily_kwh"] >= 0
     assert body["household_id"] == 1
     assert body["anchor_month"] == "2023-12"
-    assert body["history_basis"] == "appliance_sum"
-    assert body["history"][-1]["period"] == "2023-12"
-    assert body["forecast_start_month"] == "2024-01"
-    assert body["forecast"][-1]["period"] == "2024-06"
-    assert len(body["forecast"]) == 6
-    assert (
-        body["predicted_avg_daily_kwh"]
-        == body["forecast"][0]["predicted_avg_daily_kwh"]
-    )
-    assert len(body["average_daily_power_curve_kw"]) == 24
-    assert all(value >= 0 for value in body["average_daily_power_curve_kw"])
-    assert abs(
-        sum(body["average_daily_power_curve_kw"])
-        - body["predicted_avg_daily_kwh"]
-    ) < 0.01
-    assert body["temperature_used_c"] == 4.0
+    assert body["last_reading_date"] == "2023-12-02"
+    assert body["household_size"] == 3
+    assert [month["period"] for month in body["months"]] == [
+        "2024-01",
+        "2024-02",
+        "2024-03",
+    ]
+    assert len(body["months"]) == 3
 
-    invalid_temperature = client.post(
-        "/api/v1/ai/predict",
-        json={
-            "household_id": 1,
-            "forecast_monthly_temp_c": 120,
-            "month": 12,
-            "household_size": 3,
-        },
-        headers=auth_headers(demo_token),
+    first = body["months"][0]
+    assert first["days_assumed"] == 31
+    assert first["gap_months"] == 1
+    assert first["monthly_energy_estimate_kwh"] == round(
+        first["daily_average_energy_kwh"] * 31, 1
     )
-    assert invalid_temperature.status_code == 400
-    assert invalid_temperature.json()["detail"]["code"] == "INVALID_TEMPERATURE"
-
-    invalid = client.post(
-        "/api/v1/ai/predict",
-        json={
-            "household_id": 1,
-            "forecast_monthly_temp_c": 4.0,
-            "month": 13,
-            "household_size": 3,
-        },
-        headers=auth_headers(demo_token),
-    )
-    assert invalid.status_code == 400
-    assert invalid.json()["detail"]["code"] == "INVALID_MONTH"
+    # The mini CSV only has two reading times, so no hourly profile exists and
+    # no 24h curve is produced.
+    assert first["average_daily_power_curve_kw"] == []
+    assert first["shape_basis"] == "unavailable"
+    assert any("hourly" in warning for warning in body["warnings"])
+    assert first["temperature_source"] == "builtin"
+    assert -10 < first["temperature_c"] < 30
 
     forbidden = client.post(
         "/api/v1/ai/predict",
-        json={
-            "household_id": 3,
-            "forecast_monthly_temp_c": 4.0,
-            "month": 1,
-            "household_size": 3,
-        },
+        json={"household_id": 3},
         headers=auth_headers(demo_token),
     )
     assert forbidden.status_code == 403
     assert forbidden.json()["detail"]["code"] == "FORBIDDEN_HOUSEHOLD"
 
-    batch = client.post(
-        "/api/v1/ai/predict/batch",
-        json={
-            "items": [
-                {
-                    "household_id": 1,
-                    "forecast_monthly_temp_c": 5.0,
-                    "month": 1,
-                    "household_size": 3,
-                },
-                {
-                    "household_id": 2,
-                    "forecast_monthly_temp_c": 28.0,
-                    "month": 7,
-                    "household_size": 3,
-                },
-            ]
-        },
+    missing = client.post(
+        "/api/v1/ai/predict",
+        json={"household_id": 0},
         headers=auth_headers(demo_token),
     )
-    assert batch.status_code == 200
-    assert set(batch.json()["items"][0]) == {
-        "month",
-        "predicted_avg_daily_kwh",
-    }
+    assert missing.status_code == 422
+
+    # The old batch endpoint is gone: prediction is per household now.
+    batch = client.post(
+        "/api/v1/ai/predict/batch",
+        json={"items": [{"household_id": 1}]},
+        headers=auth_headers(demo_token),
+    )
+    assert batch.status_code == 404
 
 
 def test_monthly_history_prefers_aggregate() -> None:
-    from datetime import date
-
     from app.database import SessionLocal
     from app.models import Appliance, EnergyReading, Household
-    from app.services.consumption import household_monthly_totals
+    from app.services.consumption import household_monthly_energy_profile
 
     db = SessionLocal()
     try:
-        aggregate = Appliance(name="Aggregate")
-        db.add(aggregate)
+        from sqlalchemy import select
+
+        aggregate = db.scalar(
+            select(Appliance).where(Appliance.name == "Aggregate")
+        )
+        if aggregate is None:
+            aggregate = Appliance(name="Aggregate")
+            db.add(aggregate)
+            db.flush()
         db.add(Household(id=99, display_name="Aggregate Test"))
         db.flush()
         db.add_all(
@@ -298,14 +265,16 @@ def test_monthly_history_prefers_aggregate() -> None:
         )
         db.flush()
 
-        result = household_monthly_totals(
-            db, 99, date(2024, 1, 1), date(2024, 1, 31)
-        )
+        result = household_monthly_energy_profile(db, 99)
 
         assert len(result) == 1
+        assert result[0]["period"] == "2024-01"
+        # Aggregate wins over the 4 + 5 kWh appliance rows.
         assert result[0]["total_kwh"] == 22.0
-        assert result[0]["actual_avg_daily_kwh"] == 11.0
-        assert result[0]["basis"] == "aggregate"
+        assert result[0]["reading_days"] == 2
+        assert result[0]["daily_energy_kwh"] == 11.0
+        # A single reading time is not an hourly profile.
+        assert result[0]["hourly_curve_kw"] is None
     finally:
         db.rollback()
         db.close()
@@ -354,17 +323,18 @@ def test_admin_management(
     assert "owner_user_id" in admin_households.json()["items"][0]
 
 
-def test_admin_csv_import_and_history(
+def test_admin_csv_import_creates_new_data_source(
     client: TestClient, admin_token: str
 ) -> None:
     csv_content = (
         "Home ID,Appliance Type,Energy Consumption (kWh),Time,Date,"
         "Outdoor Temperature (°C),Season,Household Size\n"
-        "1,Fridge,1.1,12:00,2023-12-03,4.0,Winter,3\n"
+        "7,Fridge,1.1,12:00,2023-12-03,4.0,Winter,3\n"
     )
     imported = client.post(
         "/api/v1/admin/imports",
         files={"file": ("api-import.csv", csv_content, "text/csv")},
+        data={"name": "API 导入源"},
         headers=auth_headers(admin_token),
     )
     assert imported.status_code == 200
@@ -372,14 +342,70 @@ def test_admin_csv_import_and_history(
     assert body["import_id"] > 0
     assert body["status"] == "completed"
     assert body["inserted_rows"] == 1
+    assert body["data_source"].startswith("api")
+    assert body["data_source_name"] == "API 导入源"
 
+    # The import must not leak into the data source it was uploaded from.
+    # Batch ids are per database, so compare filenames instead of ids.
     history = client.get(
         "/api/v1/admin/imports",
         headers=auth_headers(admin_token),
     )
     assert history.status_code == 200
-    assert any(
-        item["import_id"] == body["import_id"]
+    assert all(
+        item["filename"] != "api-import.csv"
         for item in history.json()["items"]
     )
+
+    # The new database only knows the admin account.
+    admin_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": "admin",
+            "password": "admin123",
+            "data_source": body["data_source"],
+        },
+    )
+    assert admin_login.status_code == 200
+    assert admin_login.json()["data_source"] == body["data_source"]
+
+    new_token = admin_login.json()["access_token"]
+    demo_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": "demo1",
+            "password": "demo123",
+            "data_source": body["data_source"],
+        },
+    )
+    assert demo_login.status_code == 401
+    assert (
+        demo_login.json()["detail"]["code"] == "AUTH_INVALID_CREDENTIALS"
+    )
+
+    # Data is isolated per source: only household 7 was imported here.
+    new_households = client.get(
+        "/api/v1/households", headers=auth_headers(new_token)
+    )
+    assert new_households.status_code == 200
+    assert [item["household_id"] for item in new_households.json()["items"]] == [7]
+
+    new_history = client.get(
+        "/api/v1/admin/imports", headers=auth_headers(new_token)
+    )
+    assert new_history.status_code == 200
+    assert [item["filename"] for item in new_history.json()["items"]] == [
+        "api-import.csv"
+    ]
+
+    # Dry runs validate only and never create a source.
+    dry = client.post(
+        "/api/v1/admin/imports",
+        files={"file": ("dry.csv", csv_content, "text/csv")},
+        data={"dry_run": "true"},
+        headers=auth_headers(admin_token),
+    )
+    assert dry.status_code == 200
+    assert dry.json()["status"] == "dry_run"
+    assert dry.json()["data_source"] is None
 

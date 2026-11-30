@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import sqlite3
 import tempfile
@@ -8,11 +9,15 @@ import pytest
 
 TEST_ROOT = Path(tempfile.mkdtemp(prefix="home-energy-tests-"))
 TEST_DB = TEST_ROOT / "test.db"
-TEST_LINEAR_DIR = TEST_ROOT / "linear"
+TEST_MODEL_DIR = TEST_ROOT / "refit-v1"
 
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB}"
-os.environ["LINEAR_MODEL_DIR"] = str(TEST_LINEAR_DIR)
-os.environ["MODEL_VERSION"] = "test-linear"
+os.environ["DATA_SOURCES_DIR"] = str(TEST_ROOT / "data_sources")
+os.environ["PREDICTION_MODEL_DIR"] = str(TEST_MODEL_DIR)
+os.environ["MODEL_VERSION"] = "test-refit"
+os.environ["WEATHER_MODE"] = "offline"
+os.environ["WEATHER_CACHE_PATH"] = str(TEST_ROOT / "weather-cache.json")
+os.environ["WEATHER_REFERENCE_PATH"] = str(TEST_ROOT / "missing-weather.json")
 os.environ["JWT_SECRET"] = "test-only-secret-that-is-at-least-32-bytes"
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -20,9 +25,19 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.config import BASE_DIR  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Household, User  # noqa: E402
+from app.models import Appliance, EnergyReading, Household, User  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services.imports import import_csv  # noqa: E402
+
+STAGE1_FEATURES = [
+    "Outdoor Temperature (°C)",
+    "Household Size",
+    "Month",
+    "lag1",
+    "lag12",
+    "hist_mean",
+    "has_lag1",
+]
 
 MINI_CSV = (
     "Home ID,Appliance Type,Energy Consumption (kWh),Time,Date,"
@@ -38,103 +53,157 @@ MINI_CSV = (
 )
 
 
+def _diurnal_load(hour: int, month: int) -> float:
+    base = 0.28 + 0.42 * math.sin((hour - 6) / 24 * 2 * math.pi) ** 2
+    return round(max(0.04, base + 0.03 * month + 0.01 * (hour % 5)), 4)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def model_artifact() -> Path:
+    """Build the two-stage artifact pair the app expects at runtime."""
     import joblib
     import numpy as np
-    from sklearn.linear_model import LinearRegression
+    from sklearn.linear_model import Ridge
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
 
-    TEST_LINEAR_DIR.mkdir(parents=True, exist_ok=True)
-
-    stage1_features = [
-        "Outdoor Temperature (°C)",
-        "Household Size",
-        "Month",
-    ]
-    stage1_frame = np.asarray(
-        [
-            [4.0, 3, 12],
-            [12.0, 2, 4],
-            [20.0, 4, 7],
-            [15.0, 1, 10],
-            [8.0, 5, 2],
-            [26.0, 2, 8],
-        ]
-    )
-    stage1_target = [3.2, 2.6, 1.8, 2.0, 3.4, 2.2]
-    stage1_model = LinearRegression().fit(stage1_frame, stage1_target)
+    TEST_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(7)
+    rows, targets = [], []
+    for _ in range(80):
+        temperature = float(rng.uniform(2, 24))
+        size = float(rng.integers(1, 6))
+        month = float(rng.integers(1, 13))
+        lag1 = float(rng.uniform(4, 16))
+        lag12 = lag1 + float(rng.normal(0, 0.4))
+        history_mean = (lag1 + lag12) / 2
+        rows.append([temperature, size, month, lag1, lag12, history_mean, 1.0])
+        targets.append(
+            0.35 * lag1 + 0.25 * lag12 + 0.1 * temperature + 0.4 * size + 2.0
+        )
+    pipeline = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
+    pipeline.fit(np.asarray(rows), np.asarray(targets))
     joblib.dump(
         {
-            "model": stage1_model,
-            "features": stage1_features,
+            "model": pipeline,
+            "features": STAGE1_FEATURES,
             "target": "Daily Average Energy (kWh/day)",
+            "min_history": 3,
+            "alpha": 10.0,
         },
-        TEST_LINEAR_DIR / "stage1_linear.joblib",
+        TEST_MODEL_DIR / "stage1_history_ridge.joblib",
     )
 
-    columns = [
-        "Outdoor Temperature (°C)",
-        "Household Size",
-        *(f"m_{month}" for month in range(1, 13)),
-        *(f"h_{hour}" for hour in range(24)),
-        *(
-            f"mh_{month}_{hour}"
-            for month in range(1, 13)
+    climatology = {
+        month: [
+            round(1 / 24 + 0.004 * math.sin((hour - 6) / 24 * 2 * math.pi), 6)
             for hour in range(24)
-        ),
-    ]
-    rows = []
-    for hour in range(24):
-        values = {
-            "Outdoor Temperature (°C)": 12.0,
-            "Household Size": 3.0,
-            **{f"m_{month}": float(month == 12) for month in range(1, 13)},
-            **{f"h_{item}": float(item == hour) for item in range(24)},
-            **{
-                f"mh_{month}_{item}": float(
-                    month == 12 and item == hour
-                )
-                for month in range(1, 13)
-                for item in range(24)
-            },
-        }
-        rows.append([values[column] for column in columns])
-    shares = 1 / 24 + np.sin((np.arange(24) - 6) / 24 * 2 * np.pi) * 0.005
-    stage2_model = LinearRegression().fit(np.asarray(rows), shares)
+        ]
+        for month in range(1, 13)
+    }
     joblib.dump(
         {
-            "type": "long",
-            "columns": columns,
-            "model": stage2_model,
-            "input_features": [
-                "Outdoor Temperature (°C)",
-                "Household Size",
-                "Month",
+            "method": "stage2_shared_lr_gapaware",
+            "model": "LinearRegression()",
+            "weights": {
+                "intercept": -0.0007,
+                "prev": 0.4346,
+                "hist_mean": 0.3907,
+                "clim": 0.1914,
+            },
+            "climatology": climatology,
+            "features": [
+                "prev_shape",
+                "household_mean_shape",
+                "monthly_climatology",
             ],
-            "output": "hourly share",
+            "gap_start": 2,
+            "gap_decay": 3.0,
+            "fallback_weights": {"hist_mean": 0.7, "clim": 0.3},
+            "note": "pytest fixture",
         },
-        TEST_LINEAR_DIR / "stage2_linear.joblib",
+        TEST_MODEL_DIR / "stage2_shared_lr_gapaware.joblib",
     )
-    (TEST_LINEAR_DIR / "metadata.json").write_text(
+    (TEST_MODEL_DIR / "metadata.json").write_text(
         json.dumps(
             {
-                "version": "test-linear",
+                "version": "test-refit",
                 "trained_at": None,
                 "target": "avg_daily_kwh",
-                "input_fields": [
-                    "month",
-                    "household_size",
-                    "forecast_monthly_temp_c",
-                ],
-                "features": stage1_features,
-                "metrics": {"mae": 0.2, "rmse": 0.3, "r2": 0.8},
-                "training_rows": 4,
-                "validation_rows": 2,
+                "location": "Loughborough, UK",
+                "dataset": "pytest fixture",
+                "fallback_daily_mean_kwh": 12.149365,
+                "features": STAGE1_FEATURES,
+                "level_model": "Ridge(L2) + persistence blend (gap-aware)",
+                "shape_model": "Shared-weight LinearRegression + gap-aware",
+                "metrics": {
+                    "mae": 1.508,
+                    "rmse": 2.132,
+                    "r2": 0.719,
+                    "share_mae": 0.00675,
+                    "profile_rmse_kw": 0.1346,
+                },
+                "training_rows": 346,
+                "validation_rows": 231,
+                "notes": "pytest fixture",
             }
         ),
         encoding="utf-8",
     )
-    return TEST_LINEAR_DIR
+    return TEST_MODEL_DIR
+
+
+def _seed_prediction_households(db) -> None:
+    """Household 4 has hourly readings, household 5 only daily granularity."""
+    from sqlalchemy import select
+
+    aggregate = db.scalar(
+        select(Appliance).where(Appliance.name == "Aggregate")
+    )
+    if aggregate is None:
+        aggregate = Appliance(name="Aggregate")
+        db.add(aggregate)
+        db.flush()
+
+    db.add(Household(id=4, display_name="Hourly Home"))
+    db.add(Household(id=5, display_name="Daily Home"))
+    db.flush()
+
+    hourly: list[EnergyReading] = []
+    for month in (1, 2, 3):
+        for day in range(1, 29):
+            for hour in range(24):
+                hourly.append(
+                    EnergyReading(
+                        household_id=4,
+                        appliance_id=int(aggregate.id),
+                        reading_date=f"2023-{month:02d}-{day:02d}",
+                        reading_time=f"{hour:02d}:00",
+                        energy_kwh=_diurnal_load(hour, month),
+                        outdoor_temp_c=8.0,
+                        season="Winter",
+                        household_size=3,
+                    )
+                )
+    db.add_all(hourly)
+
+    daily: list[EnergyReading] = []
+    for month in (1, 2, 3):
+        for day in range(1, 29):
+            daily.append(
+                EnergyReading(
+                    household_id=5,
+                    appliance_id=int(aggregate.id),
+                    reading_date=f"2023-{month:02d}-{day:02d}",
+                    reading_time="00:00",
+                    energy_kwh=12.0,
+                    outdoor_temp_c=8.0,
+                    season="Winter",
+                    household_size=2,
+                )
+            )
+    db.add_all(daily)
+    db.flush()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -176,6 +245,7 @@ def seeded_database(model_artifact: Path):
             household.owner_user_id = demo1.id
         household = db.get(Household, 3)
         household.owner_user_id = demo2.id
+        _seed_prediction_households(db)
         db.commit()
     finally:
         db.close()

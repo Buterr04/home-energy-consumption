@@ -30,6 +30,16 @@ def database_has_schema(path: Path) -> bool:
     return bool(rows)
 
 
+def apply_schema(path: Path) -> Path:
+    """Create the business schema in an empty SQLite file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as connection:
+        for schema_file in SCHEMA_FILES:
+            connection.executescript(schema_file.read_text(encoding="utf-8"))
+        connection.commit()
+    return path
+
+
 def initialize_database(*, reset: bool = False, quiet: bool = False) -> Path:
     path = sqlite_database_path()
     if path.exists() and database_has_schema(path):
@@ -44,11 +54,7 @@ def initialize_database(*, reset: bool = False, quiet: bool = False) -> Path:
     elif reset and path.exists():
         path.unlink()
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(path) as connection:
-        for schema_file in SCHEMA_FILES:
-            connection.executescript(schema_file.read_text(encoding="utf-8"))
-        connection.commit()
+    apply_schema(path)
 
     if not quiet:
         print(f"Initialized database: {path}")

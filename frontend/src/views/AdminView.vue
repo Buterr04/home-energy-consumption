@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ApiError, api } from '../api/client'
 import type {
   AdminUser,
+  DataSourceDetail,
   Household,
   ImportHistoryItem,
   ImportResponse,
@@ -48,9 +49,13 @@ const assignError = ref('')
 
 const importFile = ref<File | null>(null)
 const importDryRun = ref(true)
+const importName = ref('')
 const importBusy = ref(false)
 const importResult = ref<ImportResponse | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
+const dataSources = ref<DataSourceDetail[]>([])
+const confirmSourceId = ref<string | null>(null)
+const deletingSourceId = ref<string | null>(null)
 
 const isAdmin = computed(() => state.user?.role === 'admin')
 const filteredUsers = computed(() => {
@@ -121,15 +126,17 @@ async function loadAdminData(): Promise<void> {
   loading.value = true
   pageError.value = ''
   try {
-    const [userItems, householdItems, importPage] = await Promise.all([
+    const [userItems, householdItems, importPage, sourceItems] = await Promise.all([
       api.allAdminUsers(),
       api.allAdminHouseholds(),
-      api.imports(1, 20)
+      api.imports(1, 20),
+      api.adminDataSources()
     ])
     users.value = userItems
     households.value = householdItems
     imports.value = importPage.items
     importTotal.value = importPage.total
+    dataSources.value = sourceItems
   } catch (error) {
     if (!handleAuthError(error)) pageError.value = readableError(error)
   } finally {
@@ -237,8 +244,12 @@ async function saveAssignment(): Promise<void> {
 
 function pickImportFile(event: Event): void {
   const input = event.target as HTMLInputElement
-  importFile.value = input.files?.[0] || null
+  const file = input.files?.[0] || null
+  importFile.value = file
   importResult.value = null
+  if (file && !importName.value.trim()) {
+    importName.value = file.name.replace(/\.csv$/i, '')
+  }
 }
 
 async function runImport(): Promise<void> {
@@ -246,17 +257,48 @@ async function runImport(): Promise<void> {
   importBusy.value = true
   importResult.value = null
   try {
-    const result = await api.uploadImport(importFile.value, importDryRun.value)
+    const result = await api.uploadImport(
+      importFile.value,
+      importDryRun.value,
+      importDryRun.value ? undefined : importName.value.trim() || undefined
+    )
     importResult.value = result
-    const importPage = await api.imports(1, 20)
-    imports.value = importPage.items
-    importTotal.value = importPage.total
-    if (result.status === 'completed') await store.refreshData()
-    store.notify(result.status === 'dry_run' ? 'CSV 校验完成。' : 'CSV 导入完成。')
+    if (result.status === 'completed') {
+      const [sourceItems, importPage] = await Promise.all([
+        api.adminDataSources(),
+        api.imports(1, 20)
+      ])
+      dataSources.value = sourceItems
+      imports.value = importPage.items
+      importTotal.value = importPage.total
+      await store.loadDataSources()
+      store.notify(`已创建数据源「${result.data_source_name}」。`)
+    } else {
+      store.notify('CSV 校验完成，未创建数据源。')
+    }
   } catch (error) {
     if (!handleAuthError(error)) store.notify(readableError(error), 'warn')
   } finally {
     importBusy.value = false
+  }
+}
+
+async function removeDataSource(source: DataSourceDetail): Promise<void> {
+  if (confirmSourceId.value !== source.id) {
+    confirmSourceId.value = source.id
+    return
+  }
+  confirmSourceId.value = null
+  deletingSourceId.value = source.id
+  try {
+    await api.deleteDataSource(source.id)
+    dataSources.value = await api.adminDataSources()
+    await store.loadDataSources()
+    store.notify(`已删除数据源「${source.name}」。`)
+  } catch (error) {
+    if (!handleAuthError(error)) store.notify(readableError(error), 'warn')
+  } finally {
+    deletingSourceId.value = null
   }
 }
 
@@ -398,11 +440,60 @@ onMounted(() => {
       </section>
 
       <aside class="admin-side">
+        <section class="card admin-datasource-card">
+          <div class="admin-card-head compact">
+            <div>
+              <h2>数据源</h2>
+              <p>登录时可选的数据源，数据彼此隔离。</p>
+            </div>
+            <span class="admin-api-tag">GET /admin/datasources</span>
+          </div>
+          <div class="admin-source-list">
+            <div
+              v-for="source in dataSources"
+              :key="source.id"
+              class="admin-source-row"
+              :class="{ current: source.id === state.dataSourceId }"
+            >
+              <span class="admin-source-icon"><AppIcon name="database" :size="12" /></span>
+              <span class="admin-source-copy">
+                <strong>
+                  {{ source.name }}
+                  <em v-if="source.is_default">默认</em>
+                  <em v-if="source.id === state.dataSourceId" class="current">当前</em>
+                </strong>
+                <small>
+                  {{ formatNumber(source.household_count) }} 户 ·
+                  {{ formatNumber(source.reading_count) }} 条读数 · {{ source.id }}
+                </small>
+              </span>
+              <span
+                class="admin-import-status"
+                :class="source.available ? 'completed' : 'failed'"
+              >
+                {{ source.available ? '可用' : '缺失' }}
+              </span>
+              <button
+                v-if="!source.is_default && source.id !== state.dataSourceId"
+                class="admin-source-delete"
+                :class="{ confirm: confirmSourceId === source.id }"
+                type="button"
+                :disabled="deletingSourceId === source.id"
+                :title="confirmSourceId === source.id ? '再次点击确认删除' : '删除该数据源'"
+                @click="removeDataSource(source)"
+              >
+                <AppIcon :name="confirmSourceId === source.id ? 'alert' : 'close'" :size="11" />
+              </button>
+            </div>
+            <p v-if="!dataSources.length" class="admin-empty">暂无数据源</p>
+          </div>
+        </section>
+
         <section class="card admin-import-card">
           <div class="admin-card-head compact">
             <div>
-              <h2>CSV 数据导入</h2>
-              <p>先校验再入库，避免直接污染业务数据。</p>
+              <h2>新建数据源</h2>
+              <p>导入会创建独立 SQLite，仅内置 admin / admin123。</p>
             </div>
             <span class="admin-api-tag">POST /admin/imports</span>
           </div>
@@ -429,10 +520,21 @@ onMounted(() => {
             </span>
           </button>
 
+          <label v-if="!importDryRun" class="admin-source-name">
+            <span>数据源名称</span>
+            <input
+              v-model.trim="importName"
+              type="text"
+              maxlength="60"
+              placeholder="留空则使用文件名"
+              :disabled="importBusy"
+            >
+          </label>
+
           <label class="admin-check">
             <input v-model="importDryRun" type="checkbox" :disabled="importBusy">
             <span></span>
-            仅校验，不写入数据库
+            仅校验，不创建数据源
           </label>
 
           <button
@@ -443,11 +545,15 @@ onMounted(() => {
           >
             <span v-if="importBusy" class="spinner"></span>
             <AppIcon v-else name="database" :size="12" />
-            {{ importBusy ? '正在处理 CSV…' : importDryRun ? '校验 CSV' : '导入 CSV' }}
+            {{ importBusy ? '正在处理 CSV…' : importDryRun ? '校验 CSV' : '创建数据源并导入' }}
           </button>
 
           <div v-if="importResult" class="admin-import-result">
             <span>{{ importResult.status === 'dry_run' ? '校验完成' : '导入完成' }}</span>
+            <p v-if="importResult.data_source_name" class="admin-import-new">
+              新数据源「{{ importResult.data_source_name }}」已创建，可用
+              admin / admin123 登录。
+            </p>
             <dl>
               <div><dt>总行数</dt><dd>{{ formatNumber(importResult.total_rows) }}</dd></div>
               <div><dt>已写入</dt><dd>{{ formatNumber(importResult.inserted_rows) }}</dd></div>

@@ -234,6 +234,12 @@ def breakdown_data(
         .order_by(func.sum(EnergyReading.energy_kwh).desc())
     ).all()
 
+    # The Aggregate channel is the household total; counting it alongside the
+    # individual loads would double count the donut.
+    aggregate_ids = aggregate_appliance_ids(db)
+    rows = [
+        row for row in rows if int(row.appliance_id) not in aggregate_ids
+    ]
     total = round(sum(float(row.kwh or 0) for row in rows), 3)
     items = [
         {
@@ -253,123 +259,107 @@ def breakdown_data(
     }
 
 
-def household_monthly_totals(
-    db: Session,
-    household_id: int,
-    start_date: date,
-    end_date: date,
-) -> list[dict]:
-    aggregate_ids = set(
+def aggregate_appliance_ids(db: Session) -> set[int]:
+    """IDs of the ``Aggregate`` pseudo-appliance (a household total, not a load)."""
+    return set(
         db.scalars(
             select(Appliance.id).where(
                 func.lower(Appliance.name) == "aggregate"
             )
         )
     )
-    rows = db.execute(
+
+
+def household_monthly_energy_profile(
+    db: Session,
+    household_id: int,
+    *,
+    end_period: str | None = None,
+    months: int = 36,
+) -> list[dict]:
+    """Monthly daily-average energy plus the 24h average power profile.
+
+    Aggregate rows win over summed appliances per (month, hour), so a source
+    that stores both ``Aggregate`` and per-appliance readings is not counted
+    twice. ``hourly_curve_kw`` is ``None`` for months that only carry daily
+    granularity (a single reading time per day).
+    """
+    aggregate_ids = aggregate_appliance_ids(db)
+    hour_expression = func.substr(EnergyReading.reading_time, 1, 2)
+    stmt = (
         select(
             EnergyReading.reading_date.label("reading_date"),
+            hour_expression.label("hour"),
             EnergyReading.appliance_id.label("appliance_id"),
             func.sum(EnergyReading.energy_kwh).label("kwh"),
-            func.avg(EnergyReading.outdoor_temp_c).label("temp_c"),
-            func.avg(EnergyReading.household_size).label("household_size"),
         )
-        .where(
-            EnergyReading.household_id == household_id,
-            EnergyReading.reading_date >= start_date.isoformat(),
-            EnergyReading.reading_date <= end_date.isoformat(),
+        .where(EnergyReading.household_id == household_id)
+        .group_by(
+            EnergyReading.reading_date,
+            hour_expression,
+            EnergyReading.appliance_id,
         )
-        .group_by(EnergyReading.reading_date, EnergyReading.appliance_id)
-    ).all()
+    )
+    if end_period:
+        stmt = stmt.where(EnergyReading.reading_date <= f"{end_period}-31")
+    rows = db.execute(stmt).all()
 
-    daily: dict[str, dict] = {}
+    months_map: dict[str, dict] = {}
     for row in rows:
-        item = daily.setdefault(
-            str(row.reading_date),
+        period = str(row.reading_date)[:7]
+        month = months_map.setdefault(
+            period, {"days": set(), "hours": {}, "hours_seen": set()}
+        )
+        month["days"].add(str(row.reading_date))
+        try:
+            hour = int(row.hour)
+        except (TypeError, ValueError):
+            hour = 0
+        hour = max(0, min(23, hour))
+        bucket = month["hours"].setdefault(
+            hour,
             {
-                "aggregate_kwh": 0.0,
-                "component_kwh": 0.0,
+                "aggregate": 0.0,
+                "component": 0.0,
                 "has_aggregate": False,
-                "has_components": False,
-                "temp_values": [],
-                "size_values": [],
             },
         )
         if int(row.appliance_id) in aggregate_ids:
-            item["aggregate_kwh"] += float(row.kwh or 0)
-            item["has_aggregate"] = True
+            bucket["aggregate"] += float(row.kwh or 0)
+            bucket["has_aggregate"] = True
         else:
-            item["component_kwh"] += float(row.kwh or 0)
-            item["has_components"] = True
-        if row.temp_c is not None:
-            item["temp_values"].append(float(row.temp_c))
-        if row.household_size is not None:
-            item["size_values"].append(float(row.household_size))
+            bucket["component"] += float(row.kwh or 0)
+        month["hours_seen"].add(hour)
 
-    monthly: dict[str, dict] = {}
-    for reading_date, item in daily.items():
-        period = reading_date[:7]
-        month = monthly.setdefault(
-            period,
-            {
-                "total_kwh": 0.0,
-                "reading_days": 0,
-                "temp_values": [],
-                "bases": set(),
-            },
-        )
-        total_kwh = (
-            item["aggregate_kwh"]
-            if item["has_aggregate"]
-            else item["component_kwh"]
-        )
-        month["total_kwh"] += total_kwh
-        month["reading_days"] += 1
-        month["temp_values"].extend(item["temp_values"])
-        month["bases"].add(
-            "aggregate" if item["has_aggregate"] else "appliance_sum"
-        )
-
-    result = []
-    for period, month in sorted(monthly.items()):
-        days = int(month["reading_days"])
-        temps = month["temp_values"]
-        bases = month["bases"]
+    result: list[dict] = []
+    for period in sorted(months_map)[-months:]:
+        month = months_map[period]
+        days = max(1, len(month["days"]))
+        total_kwh = 0.0
+        curve = [0.0] * 24
+        for hour, bucket in month["hours"].items():
+            value = (
+                bucket["aggregate"]
+                if bucket["has_aggregate"]
+                else bucket["component"]
+            )
+            curve[hour] += value
+            total_kwh += value
+        hourly = len(month["hours_seen"]) >= 12
         result.append(
             {
                 "period": period,
-                "total_kwh": round(float(month["total_kwh"]), 3),
-                "actual_avg_daily_kwh": round(
-                    float(month["total_kwh"]) / days, 3
-                ),
-                "temperature_c": (
-                    round(sum(temps) / len(temps), 2) if temps else None
-                ),
+                "total_kwh": round(total_kwh, 4),
                 "reading_days": days,
-                "basis": (
-                    next(iter(bases)) if len(bases) == 1 else "mixed"
+                "daily_energy_kwh": round(total_kwh / days, 4),
+                "hourly_curve_kw": (
+                    [round(value / days, 5) for value in curve]
+                    if hourly
+                    else None
                 ),
             }
         )
     return result
-
-
-def household_monthly_temp_profile(
-    db: Session, household_id: int
-) -> dict[int, float]:
-    rows = db.execute(
-        select(
-            func.substr(EnergyReading.reading_date, 6, 2).label("month"),
-            func.avg(EnergyReading.outdoor_temp_c).label("temp_c"),
-        )
-        .where(EnergyReading.household_id == household_id)
-        .group_by(func.substr(EnergyReading.reading_date, 6, 2))
-    ).all()
-    return {
-        int(row.month): round(float(row.temp_c), 2)
-        for row in rows
-        if row.month is not None and row.temp_c is not None
-    }
 
 
 def _household_stats(

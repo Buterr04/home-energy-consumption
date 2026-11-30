@@ -1,6 +1,7 @@
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy import String as SQLString
 from sqlalchemy import cast, func, select
 from sqlalchemy.orm import Session
@@ -19,8 +20,10 @@ from app.schemas.admin import (
     UpdateUserRequest,
 )
 from app.schemas.common import Page
+from app.schemas.datasource import DataSourceDetail, DataSourceDetailList
 from app.schemas.household import HouseholdSummary
 from app.security import hash_password
+from app.services import datasources
 from app.services.consumption import household_summaries
 from app.services.imports import import_csv
 
@@ -189,26 +192,82 @@ async def upload_csv(
     _admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
     file: Annotated[UploadFile, File(...)],
+    name: Annotated[str | None, Form()] = None,
     dry_run: Annotated[bool, Form()] = False,
 ) -> ImportResponse:
+    """Validate a CSV, or import it into a brand new SQLite data source.
+
+    A real import never touches the current data source: it creates a new
+    database file that only contains the ``admin`` account.
+    """
     raw_content = await file.read()
+    filename = file.filename or "upload.csv"
+
+    if dry_run:
+        try:
+            result = import_csv(
+                db, filename=filename, raw_content=raw_content, dry_run=True
+            )
+        except APIError:
+            raise
+        except Exception as exc:
+            db.rollback()
+            raise APIError(
+                500, "IMPORT_FAILED", "The CSV file could not be parsed."
+            ) from exc
+        return ImportResponse(**result)
+
+    source_name = (name or "").strip() or Path(filename).stem
     try:
-        result = import_csv(
-            db,
-            filename=file.filename or "upload.csv",
+        source, result = datasources.create_source_from_csv(
+            name=source_name,
+            filename=filename,
             raw_content=raw_content,
-            dry_run=dry_run,
+            created_by=_admin.username,
         )
-        db.commit()
     except APIError:
-        db.rollback()
         raise
     except Exception as exc:
-        db.rollback()
         raise APIError(
             500, "IMPORT_FAILED", "The CSV file could not be imported."
         ) from exc
-    return ImportResponse(**result)
+
+    return ImportResponse(
+        **result,
+        data_source=source.id,
+        data_source_name=source.name,
+    )
+
+
+@router.get("/datasources", response_model=DataSourceDetailList)
+def list_data_sources(
+    _admin: Annotated[User, Depends(require_admin)],
+) -> DataSourceDetailList:
+    return DataSourceDetailList(
+        items=[
+            DataSourceDetail(**item)
+            for item in datasources.describe_all(with_counts=True)
+        ]
+    )
+
+
+@router.delete("/datasources/{source_id}", status_code=204)
+def delete_data_source(
+    source_id: str,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    """Delete a data source file. The default source and the caller's own
+    session source are protected."""
+    current = str(db.info.get("data_source_id") or "")
+    if source_id and source_id == current:
+        raise APIError(
+            400,
+            "DATASOURCE_IN_USE",
+            "The data source of the current session cannot be deleted.",
+        )
+    datasources.delete_source(source_id)
+    return Response(status_code=204)
 
 
 @router.get("/imports", response_model=Page[ImportHistoryItem])

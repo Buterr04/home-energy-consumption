@@ -4,19 +4,20 @@ import {
   ApiError,
   getAccessToken,
   getApiBase,
+  getDataSourceId,
   setAccessToken,
-  setApiBase
+  setApiBase,
+  setDataSourceId
 } from '../api/client'
 import type {
   AverageSeriesPoint,
   AuthUser,
   BreakdownItem,
+  DataSourceInfo,
   Granularity,
   Household,
   HouseholdSeries,
   ModelInfo,
-  PredictHistoryPoint,
-  PredictForecastPoint,
   PredictResponse,
   RangeOption
 } from '../api/types'
@@ -48,13 +49,9 @@ interface ToastState {
 
 export interface PredictionState {
   householdId: number | null
-  month: number
   size: number
-  temperature: number
-  liveResult: number | null
   lastPrediction: PredictResponse | null
-  history: PredictHistoryPoint[]
-  forecast: PredictForecastPoint[]
+  selectedMonth: string | null
   loading: boolean
 }
 
@@ -74,6 +71,9 @@ interface EnergyState {
   apiError: string
   apiBase: string
   user: AuthUser | null
+  dataSources: DataSourceInfo[]
+  dataSourceId: string
+  dataSourceName: string
   households: Household[]
   selectedIds: number[]
   seriesData: HouseholdSeries[]
@@ -115,7 +115,7 @@ const EMPTY_MODEL: ModelInfo = {
   version: '',
   trained_at: null,
   target: 'avg_daily_kwh',
-  input_fields: ['forecast_monthly_temp_c', 'household_size', 'month'],
+  input_fields: ['last_reading_date', 'household_size', 'monthly_temperature_c'],
   features: [],
   metrics: { mae: null, rmse: null, r2: null },
   training_rows: 0,
@@ -132,6 +132,9 @@ export const energy = reactive<EnergyState>({
   apiError: '',
   apiBase: getApiBase(),
   user: null,
+  dataSources: [],
+  dataSourceId: getDataSourceId(),
+  dataSourceName: '',
   households: [],
   selectedIds: [],
   seriesData: [],
@@ -141,13 +144,9 @@ export const energy = reactive<EnergyState>({
   loading: false,
   prediction: {
     householdId: null,
-    month: new Date().getMonth() + 1,
     size: 1,
-    temperature: 20,
-    liveResult: null,
     lastPrediction: null,
-    history: [],
-    forecast: [],
+    selectedMonth: null,
     loading: false
   },
   recentReports: [],
@@ -264,15 +263,14 @@ function colorForHousehold(id: number): string {
 }
 
 function resetPredictionOutput(): void {
-  energy.prediction.liveResult = null
   energy.prediction.lastPrediction = null
-  energy.prediction.history = []
-  energy.prediction.forecast = []
+  energy.prediction.selectedMonth = null
 }
 
 function clearData(): void {
   requestSeq += 1
   energy.user = null
+  energy.dataSourceName = ''
   energy.households = []
   energy.selectedIds = []
   energy.seriesData = []
@@ -281,11 +279,8 @@ function clearData(): void {
   energy.modelInfo = { ...EMPTY_MODEL, metrics: { ...EMPTY_MODEL.metrics } }
   energy.loading = false
   energy.prediction.size = 1
-  energy.prediction.temperature = 20
-  energy.prediction.liveResult = null
   energy.prediction.lastPrediction = null
-  energy.prediction.history = []
-  energy.prediction.forecast = []
+  energy.prediction.selectedMonth = null
   energy.prediction.householdId = null
   energy.recentReports = []
   energy.connected = false
@@ -445,13 +440,50 @@ function handleSessionExpired(): void {
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === 'AUTH_INVALID_CREDENTIALS') return '用户名或密码错误。'
+    if (error.code === 'AUTH_INVALID_CREDENTIALS') {
+      return '用户名或密码错误，或该账号不属于所选数据源。'
+    }
+    if (error.code === 'DATASOURCE_NOT_FOUND') {
+      return '所选数据源不存在，请重新选择。'
+    }
+    if (error.code === 'DATASOURCE_UNAVAILABLE') {
+      return '所选数据源文件不可用，请重新选择或联系管理员。'
+    }
     if (error.code === 'NETWORK_ERROR') {
       return `无法连接后端 ${energy.apiBase}，请确认 FastAPI 已启动。`
     }
     return error.message
   }
   return error instanceof Error ? error.message : '无法连接后端。'
+}
+
+async function loadDataSources(): Promise<void> {
+  try {
+    const sources = await api.dataSources()
+    energy.dataSources = sources
+    const current = sources.find((source) => source.id === energy.dataSourceId)
+    if (!current) {
+      const fallback =
+        sources.find((source) => source.available && source.is_default) ||
+        sources.find((source) => source.available) ||
+        sources[0]
+      if (fallback) selectDataSource(fallback.id)
+      else energy.dataSourceName = ''
+    } else {
+      energy.dataSourceName = current.name
+    }
+  } catch (error) {
+    notify(errorMessage(error), 'warn')
+  }
+}
+
+function selectDataSource(id: string): void {
+  energy.dataSourceId = id || 'default'
+  setDataSourceId(energy.dataSourceId)
+  const match = energy.dataSources.find(
+    (source) => source.id === energy.dataSourceId
+  )
+  energy.dataSourceName = match ? match.name : ''
 }
 
 function authStatusForError(error: unknown): AuthStatus {
@@ -464,16 +496,26 @@ function authStatusForError(error: unknown): AuthStatus {
   return 'anonymous'
 }
 
-async function connectApi(base: string, username: string, password: string): Promise<boolean> {
+async function connectApi(
+  base: string,
+  username: string,
+  password: string,
+  dataSource?: string
+): Promise<boolean> {
   energy.apiBusy = true
   energy.apiError = ''
   energy.authStatus = 'connecting'
   const normalizedBase = base.trim().replace(/\/+$/, '')
+  const target = (dataSource || energy.dataSourceId || 'default').trim() || 'default'
   try {
     setApiBase(normalizedBase)
     energy.apiBase = normalizedBase
-    const login = await api.login(username, password)
+    selectDataSource(target)
+    const login = await api.login(username, password, target)
     setAccessToken(login.access_token)
+    energy.dataSourceId = login.data_source
+    energy.dataSourceName = login.data_source_name
+    setDataSourceId(login.data_source)
     energy.user = login.user
     energy.user = await api.me()
     const [homes, model] = await Promise.all([api.allHouseholds(), api.model()])
@@ -523,6 +565,9 @@ async function restoreSession(): Promise<void> {
     ])
     if (!homes.length) throw new Error('当前账号没有可访问的家庭数据。')
     energy.user = me
+    energy.dataSourceId = me.data_source
+    energy.dataSourceName = me.data_source_name
+    setDataSourceId(me.data_source)
     energy.households = homes
     energy.selectedIds = homes
       .slice(0, Math.min(3, homes.length))
@@ -548,11 +593,6 @@ function normalizePopulation(): void {
   energy.prediction.size = Math.min(20, Math.max(1, Math.round(Number(energy.prediction.size) || 1)))
 }
 
-function nextForecastMonth(lastDate: string | null): number {
-  const month = lastDate ? Number(lastDate.slice(5, 7)) : new Date().getMonth() + 1
-  return month >= 1 && month <= 12 ? (month % 12) + 1 : new Date().getMonth() + 1
-}
-
 function selectPredictionHousehold(householdId: number): void {
   const household = energy.households.find((home) => home.household_id === householdId)
   if (!household) return
@@ -561,11 +601,11 @@ function selectPredictionHousehold(householdId: number): void {
     20,
     Math.max(1, Math.round(Number(household.size_median) || 1))
   )
-  energy.prediction.temperature = Number(
-    (household.avg_temp_c ?? energy.prediction.temperature).toFixed(1)
-  )
-  energy.prediction.month = nextForecastMonth(household.last_date)
   resetPredictionOutput()
+}
+
+function selectPredictionMonth(period: string): void {
+  energy.prediction.selectedMonth = period
 }
 
 async function runPrediction(): Promise<void> {
@@ -579,24 +619,21 @@ async function runPrediction(): Promise<void> {
     return
   }
   normalizePopulation()
-  energy.prediction.temperature = Math.max(
-    -50,
-    Math.min(60, Number(energy.prediction.temperature) || 0)
-  )
   energy.prediction.loading = true
   try {
     const result = await api.predict({
       household_id: householdId,
-      month: energy.prediction.month,
-      household_size: energy.prediction.size,
-      forecast_monthly_temp_c: energy.prediction.temperature
+      household_size: energy.prediction.size
     })
-    energy.prediction.liveResult = result.predicted_avg_daily_kwh
     energy.prediction.lastPrediction = result
-    energy.prediction.history = result.history
-    energy.prediction.forecast = result.forecast
-    notify('模型推理完成。')
+    energy.prediction.selectedMonth = result.months[0]?.period ?? null
+    if (result.warnings.length) notify(result.warnings[0], 'warn')
+    else notify('预测完成：未来 3 个月。')
   } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      handleSessionExpired()
+      return
+    }
     notify(errorMessage(error), 'warn')
   } finally {
     energy.prediction.loading = false
@@ -653,7 +690,10 @@ export function useEnergyStore() {
     refreshData,
     connectApi,
     disconnectApi,
+    loadDataSources,
+    selectDataSource,
     runPrediction,
+    selectPredictionMonth,
     exportReport,
     changePopulation,
     normalizePopulation,
@@ -664,12 +704,7 @@ export function useEnergyStore() {
 
 export function initializeEnergyStore(): void {
   watch(
-    () => [
-      energy.prediction.householdId,
-      energy.prediction.month,
-      energy.prediction.size,
-      energy.prediction.temperature
-    ],
+    () => [energy.prediction.householdId, energy.prediction.size],
     () => resetPredictionOutput()
   )
   void restoreSession()

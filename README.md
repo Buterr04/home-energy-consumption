@@ -48,14 +48,14 @@ npm install
 npm run dev
 ```
 
-开发地址为 <http://127.0.0.1:5173/>。Vite 默认将 `/api` 代理到 `http://127.0.0.1:8000`。页面启动时自动恢复当前标签页中的 JWT 会话；没有有效会话时显示左侧品牌、右侧登录表单的全屏登录页。所有家庭、序列、预测、报告和管理员操作都直接调用 FastAPI，前端不包含演示数据或离线回退数据。
+开发地址为 <http://127.0.0.1:5173/>。Vite 默认将 `/api` 代理到 `http://127.0.0.1:8000`。页面启动时自动恢复当前标签页中的 JWT 会话；没有有效会话时显示左侧品牌、右侧登录表单的全屏登录页。登录表单需要先选择数据源，再输入该数据源内的账号。所有家庭、序列、预测、报告和管理员操作都直接调用 FastAPI，前端不包含演示数据或离线回退数据。
 
 登录页的高级选项可修改 API Base URL；需要指向独立部署的 API 时，复制 `frontend/.env.example` 并设置 `VITE_API_BASE_URL`。
 
 权限行为：
 
 - `user`：只加载自己拥有的家庭，最多同时选择 5 户进行对比。
-- `admin`：通过分页加载全部家庭，并显示「管理控制台」入口，可创建/停用用户、切换角色、转移家庭归属、校验或导入 CSV，并查看导入历史。
+- `admin`：通过分页加载全部家庭，并显示「管理控制台」入口，可创建/停用用户、切换角色、转移家庭归属、校验或导入 CSV，查看导入历史，以及创建和查看数据源。
 - 普通用户直接访问 `#/admin` 会被重定向回能源总览。
 
 ```bash
@@ -76,7 +76,7 @@ python -m app.scripts.bootstrap --reset --csv /path/to/household_electricity_con
 1. 只执行 `db/01_business.sql` 建库。
 2. 导入 CSV，处理 Latin-1 编码、去重、质量标记和家庭画像。
 3. 创建管理员与普通用户，并按平均温度分桶分配种子家庭。
-4. 校验 `models/linear-v1/` 下的两级线性模型产物；运行时不训练模型。
+4. 校验 `models/refit-v1/` 下的两阶段模型产物；运行时不训练模型。
 
 `db/02_log.sql` 作为预留文件保留，但初始化、ORM 和运行逻辑均不使用。
 
@@ -88,15 +88,47 @@ python -m app.scripts.bootstrap --reset --csv /path/to/household_electricity_con
 | `demo1` | `demo123` | `user` | 5 户 |
 | `demo2` | `demo123` | `user` | 5 户 |
 
+## Data Sources
+
+系统支持多套互相隔离的数据源，每个数据源就是一个独立的 SQLite 文件。
+
+- `default` 数据源指向项目根目录的 `app.db`，由 `bootstrap` 创建，包含上表全部三个账号。
+- 每次通过管理员控制台或 CLI 导入 CSV，都会在 `data_sources/` 下新建一个 SQLite 文件，写入同一套业务表结构，并且**只初始化 `admin` / `admin123` 一个账号**。
+- 管理员可在控制台删除已导入的数据源（默认数据源与当前会话正在使用的数据源除外），删除会释放连接并移除对应的 `.db` 文件。
+- 数据源清单保存在 `data_sources/sources.json`；`data_sources/` 已被 `.gitignore` 忽略。
+- 登录时必须选择数据源，JWT 会携带数据源 ID（`ds` 声明）。此后所有接口都只读写该数据源，一个数据源的令牌无法读取另一个数据源的数据。
+- 删除某个数据源的 `.db` 文件后，该数据源的令牌会返回 `401 DATASOURCE_UNAVAILABLE`，登录下拉框中会标记为「文件缺失」。
+
+界面上的入口：
+
+- 登录页「数据源」下拉框（无需登录即可读取 `GET /api/v1/datasources`）。
+- 管理控制台的「数据源」卡片列出全部数据源及家庭/读数规模，「新建数据源」卡片上传 CSV 后直接生成新库。
+- 侧栏底部与账户弹层显示当前会话所用的数据源。
+
 ## Scripts
 
 ```bash
 python -m app.scripts.init_db --reset
 python -m app.scripts.import_csv --path /path/to/data.csv
+python -m app.scripts.import_csv --path /path/to/data.csv --new-source "Campus 2026"
 python -m app.scripts.seed_demo
 ```
 
-服务启动时仅加载 `models/linear-v1/` 下的两级线性模型并执行推理，不提供训练或重训接口。
+`--new-source` 会按 6.19 节的规则新建数据源；不带该参数时仍把数据导入 `default` 数据源。
+
+服务启动时仅加载 `models/refit-v1/` 下的两阶段模型并执行推理，不提供训练或重训接口。
+
+## Prediction
+
+预测模型来自 `model_training/`（REFIT 20 户、2013–2015、346 个户月）：
+
+- 阶段①：历史 Ridge(L2) 与「最近观测」按 gap-aware 权重混合，给出月度日均电量 `E`；
+- 阶段②：共权重线性回归混合最近 24h 形状、该户历史平均形状与月气候态，给出形状 `S`；
+- 服务端输出 `E`、`E×S` 的 24 小时曲线与月总电量。
+
+`POST /api/v1/ai/predict` 只需 `household_id`：从该家庭**最后一条用电记录**之后连续预测 3 个月的日均与月总用电，并返回**下一个月**的 24 小时平均功率曲线（`months[0]`）。24 小时曲线依赖小时级读数：数据源只有日粒度时不下发曲线。各月温度取 Loughborough 月平均温度，由 Open-Meteo 接口获取；目标月尚未归档时使用最近 5 年同月气候态，网络不可用时回退到随仓库提供的参考数据或内置气候均值。温度结果缓存在 `cache/weather_loughborough.json`，`WEATHER_MODE=offline` 可完全离线。
+
+推理实现与 `model_training/scripts/08_predict_final.py` 一致，已用 5 组输入（含跳月、短历史、无历史）逐值比对。模型训练与验证细节见 [model_training/README.md](../model_training/README.md)。
 
 ## Tests
 
@@ -111,14 +143,15 @@ ruff check app tests main.py
 
 ```text
 app/
-  routers/        # auth / households / consumption / ai / reports / admin
-  services/       # 聚合、导入、模型、种子数据
+  routers/        # auth / datasources / households / consumption / ai / reports / admin
+  services/       # 聚合、导入、预测模型、温度、种子数据、数据源注册表
   scripts/        # 建库、导入、一键初始化
   models.py       # SQLAlchemy ORM
   main.py         # FastAPI 应用入口
 db/               # 业务表 SQL（02 预留但不使用）
+data_sources/     # 导入生成的多套 SQLite 数据源（已忽略）
 docs/             # API 文档与 ER 图
-models/           # 两级线性模型产物
+models/           # refit-v1 两阶段模型产物（level + 24h shape）
 prototype/        # 静态界面原型
 frontend/         # Vue 3 + TypeScript 正式前端
 tests/            # 自包含 API 测试
@@ -151,4 +184,9 @@ CSV 导入同时支持管理员上传 API 和 CLI/bootstrap；导入批次记录
 
 直接用浏览器打开 `docs/ER.html` 即可查看 ER 图；页面支持拖拽实体、缩放画布、搜索表/字段、点击查看约束与关系，以及导出 SVG。
 
-模型采用离线预训练方案：FastAPI 服务启动时加载 `models/linear-v1/stage1_linear.joblib` 和 `stage2_linear.joblib`，只执行推理。预测接口接收家庭、室外温度、居住人口和起始月份，返回典型日均用电量、24 小时平均功率曲线，以及该家庭最近 12 个月历史与未来 6 个月预测。家庭 ID 只用于权限校验和历史取数，不是模型特征；历史总用电优先使用 `Aggregate`，缺失时才回退到分项汇总。
+模型采用离线预训练方案：FastAPI 服务启动时加载 `models/refit-v1/stage1_history_ridge.joblib` 与 `stage2_shared_lr_gapaware.joblib`，只执行推理。
+
+阶段①用温度、人口、月份以及 `lag1` / `lag12` / `hist_mean` / `has_lag1` 预测月度日均电量，并按目标月与最近观测月的间隔（gap）对「最近观测」降权：`w = max(0, 0.5 − 0.15·(gap−1))`。
+阶段②用共权重线性回归给出 24 小时形状，跳月超过 2 个月时向 `0.7H + 0.3C` 收缩；**若该数据源没有小时级历史，则不输出 24 小时曲线**（`shape_basis: "unavailable"`），只给月度日均与月总电量。
+
+历史总用电优先使用 `Aggregate`，缺失时才回退到分项汇总，避免重复计算；`/appliances` 与 `/consumption/breakdown` 不把 `Aggregate` 当作电器。

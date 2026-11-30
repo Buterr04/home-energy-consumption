@@ -4,6 +4,8 @@ import type {
   BreakdownResponse,
   CreateUserPayload,
   CurrentUser,
+  DataSourceDetail,
+  DataSourceInfo,
   Household,
   ImportHistoryItem,
   ImportResponse,
@@ -18,9 +20,11 @@ import type {
 
 const DEFAULT_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1'
 const API_BASE_KEY = 'watthome.apiBase'
+const DATA_SOURCE_KEY = 'watthome.dataSource'
 const TOKEN_KEY = 'watthome.token'
 
 let apiBase = localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE
+let dataSourceId = localStorage.getItem(DATA_SOURCE_KEY) || 'default'
 let accessToken = sessionStorage.getItem(TOKEN_KEY)
 
 export class ApiError extends Error {
@@ -52,6 +56,15 @@ export function setAccessToken(token: string | null): void {
 
 export function getAccessToken(): string | null {
   return accessToken
+}
+
+export function getDataSourceId(): string {
+  return dataSourceId
+}
+
+export function setDataSourceId(id: string): void {
+  dataSourceId = id.trim() || 'default'
+  localStorage.setItem(DATA_SOURCE_KEY, dataSourceId)
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -97,10 +110,36 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  async login(username: string, password: string): Promise<LoginResponse> {
+  async dataSources(): Promise<DataSourceInfo[]> {
+    const payload = await request<{ items: DataSourceInfo[] }>('/datasources')
+    return payload.items
+  },
+
+  async adminDataSources(): Promise<DataSourceDetail[]> {
+    const payload = await request<{ items: DataSourceDetail[] }>(
+      '/admin/datasources'
+    )
+    return payload.items
+  },
+
+  async deleteDataSource(sourceId: string): Promise<void> {
+    return request<void>(`/admin/datasources/${encodeURIComponent(sourceId)}`, {
+      method: 'DELETE'
+    })
+  },
+
+  async login(
+    username: string,
+    password: string,
+    dataSource = 'default'
+  ): Promise<LoginResponse> {
     return request<LoginResponse>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password })
+      body: JSON.stringify({
+        username,
+        password,
+        data_source: dataSource
+      })
     })
   },
 
@@ -201,10 +240,15 @@ export const api = {
     )
   },
 
-  async uploadImport(file: File, dryRun: boolean): Promise<ImportResponse> {
+  async uploadImport(
+    file: File,
+    dryRun: boolean,
+    name?: string
+  ): Promise<ImportResponse> {
     const body = new FormData()
     body.append('file', file)
     body.append('dry_run', String(dryRun))
+    if (name) body.append('name', name)
     return request<ImportResponse>('/admin/imports', {
       method: 'POST',
       body

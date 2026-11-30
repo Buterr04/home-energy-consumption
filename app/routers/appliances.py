@@ -8,6 +8,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import Appliance, EnergyReading, User
 from app.schemas.household import ApplianceListResponse, ApplianceStat
+from app.services.consumption import aggregate_appliance_ids
 
 router = APIRouter(prefix="/appliances", tags=["Appliances"])
 
@@ -17,6 +18,7 @@ def list_appliances(
     _user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ApplianceListResponse:
+    aggregate_ids = aggregate_appliance_ids(db)
     rows = db.execute(
         select(
             Appliance.id.label("appliance_id"),
@@ -39,5 +41,6 @@ def list_appliances(
                 else None,
             )
             for row in rows
+            if int(row.appliance_id) not in aggregate_ids
         ]
     )

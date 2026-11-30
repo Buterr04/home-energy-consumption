@@ -43,6 +43,8 @@ class ImportResponse(BaseModel):
     rejected_rows: int
     duplicate_rows: int
     quality_flagged_rows: int
+    data_source: str | None = None
+    data_source_name: str | None = None
 
 
 class ImportHistoryItem(BaseModel):

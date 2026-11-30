@@ -29,6 +29,9 @@ const userRoleLabel = computed(() =>
   state.user ? (state.user.role === 'admin' ? '管理员' : '普通用户') : '未登录'
 )
 const isAdmin = computed(() => state.user?.role === 'admin')
+const dataSourceLabel = computed(
+  () => state.dataSourceName || state.dataSourceId || '未选择数据源'
+)
 const navItems = computed(() =>
   isAdmin.value
     ? [
@@ -214,6 +217,10 @@ onBeforeUnmount(() => {
         <AppIcon :name="state.connected ? 'shield' : 'info'" :size="11" />
         <span>{{ connectionLabel }}</span>
       </div>
+      <div class="connection-mini source-mini">
+        <AppIcon name="database" :size="11" />
+        <span>{{ dataSourceLabel }}</span>
+      </div>
       <div class="profile-wrap">
         <button
           class="profile-button"
@@ -239,6 +246,7 @@ onBeforeUnmount(() => {
               @{{ state.user.username }} · {{ userRoleLabel }} · API 会话
             </span>
             <span v-else>后端会话未建立</span>
+            <span>数据源：{{ dataSourceLabel }}</span>
           </div>
           <button
             v-if="state.connected"

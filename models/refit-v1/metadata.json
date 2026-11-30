@@ -1,0 +1,29 @@
+{
+  "version": "refit-v1",
+  "trained_at": null,
+  "target": "avg_daily_kwh",
+  "location": "Loughborough, UK",
+  "dataset": "REFIT 20 households, 2013-2015 (346 household-months)",
+  "fallback_daily_mean_kwh": 12.149365,
+  "features": [
+    "Outdoor Temperature (°C)",
+    "Household Size",
+    "Month",
+    "lag1",
+    "lag12",
+    "hist_mean",
+    "has_lag1"
+  ],
+  "level_model": "Ridge(L2) + persistence blend (gap-aware)",
+  "shape_model": "Shared-weight LinearRegression + gap-aware",
+  "metrics": {
+    "mae": 1.508,
+    "rmse": 2.132,
+    "r2": 0.7189,
+    "share_mae": 0.00675,
+    "profile_rmse_kw": 0.1346
+  },
+  "training_rows": 346,
+  "validation_rows": 231,
+  "notes": "level = w*last_obs + (1-w)*History Ridge, w=max(0,0.5-0.15*(gap-1)); shape = shared-weight LR, gap>2 blends 0.7*H+0.3*C; no history -> climatology"
+}

@@ -10,6 +10,8 @@ export interface AuthUser {
 
 export interface CurrentUser extends AuthUser {
   is_active: boolean
+  data_source: string
+  data_source_name: string
 }
 
 export interface LoginResponse {
@@ -17,6 +19,23 @@ export interface LoginResponse {
   token_type: 'bearer'
   expires_in: number
   user: AuthUser
+  data_source: string
+  data_source_name: string
+}
+
+export interface DataSourceInfo {
+  id: string
+  name: string
+  is_default: boolean
+  available: boolean
+  created_at: string | null
+  household_count: number
+}
+
+export interface DataSourceDetail extends DataSourceInfo {
+  created_by: string | null
+  import_filename: string | null
+  reading_count: number
 }
 
 export interface Page<T> {
@@ -120,60 +139,68 @@ export interface ModelInfo {
   version: string
   trained_at: string | null
   target: string
+  location?: string
+  dataset?: string | null
   input_fields: string[]
   features: string[]
   metrics: {
     mae: number | null
     rmse: number | null
     r2: number | null
+    share_mae?: number | null
+    profile_rmse_kw?: number | null
   }
   training_rows: number
   validation_rows: number
   level_model?: string
   shape_model?: string
+  gap_start?: number
+  gap_decay?: number
+  weights?: Record<string, number>
+  notes?: string | null
 }
 
 export interface PredictRequest {
   household_id: number
-  month: number
-  household_size: number
-  forecast_monthly_temp_c: number
+  household_size?: number
 }
 
 export interface PredictHistoryPoint {
   period: string
-  actual_avg_daily_kwh: number
-  temperature_c: number | null
+  daily_average_energy_kwh: number
   reading_days: number
-  total_kwh: number
 }
 
-export interface PredictForecastPoint {
+export type TemperatureSource =
+  | 'open-meteo-archive'
+  | 'open-meteo-climatology'
+  | 'local-reference'
+  | 'builtin'
+
+export interface PredictMonth {
   period: string
-  predicted_avg_daily_kwh: number
-  temperature_used_c: number
-  monthly_energy_estimate_kwh: number | null
+  daily_average_energy_kwh: number
+  monthly_energy_estimate_kwh: number
+  days_assumed: number
+  temperature_c: number
+  temperature_source: TemperatureSource
+  gap_months: number | null
+  average_daily_power_curve_kw: number[]
+  level_model: string
+  shape_model: string
+  shape_basis: 'observed' | 'unavailable'
 }
 
 export interface PredictResponse {
   household_id: number
   display_name: string
-  month: number
   household_size: number
   anchor_month: string | null
-  forecast_start_month: string | null
-  forecast_end_month: string | null
-  history_basis: 'aggregate' | 'appliance_sum' | 'mixed' | 'none'
+  last_reading_date: string | null
   history: PredictHistoryPoint[]
-  forecast: PredictForecastPoint[]
-  predicted_avg_daily_kwh: number
-  unit: string
+  months: PredictMonth[]
+  location: string
   model_version: string
-  average_daily_power_curve_kw?: number[]
-  monthly_energy_estimate_kwh?: number | null
-  temperature_used_c?: number | null
-  level_model?: string
-  shape_model?: string
   warnings: string[]
 }
 
@@ -196,6 +223,8 @@ export interface ImportResponse {
   rejected_rows: number
   duplicate_rows: number
   quality_flagged_rows: number
+  data_source: string | null
+  data_source_name: string | null
 }
 
 export interface RangeOption {

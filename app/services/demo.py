@@ -7,6 +7,24 @@ from app.models import Household, HouseholdProfile, User
 from app.security import hash_password
 
 DEMO_HOUSEHOLDS = [94, 435, 466, 496]
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "admin123"
+
+
+def seed_admin_only(db: Session) -> User:
+    """Create the single ``admin`` account used by freshly imported sources."""
+    admin = db.scalar(select(User).where(User.username == ADMIN_USERNAME))
+    if admin is None:
+        admin = User(
+            username=ADMIN_USERNAME,
+            password_hash=hash_password(ADMIN_PASSWORD),
+            display_name="Administrator",
+            role="admin",
+            is_active=True,
+        )
+        db.add(admin)
+        db.flush()
+    return admin
 
 
 def _get_or_create_user(
@@ -36,13 +54,7 @@ def _get_or_create_user(
 
 
 def seed_demo(db: Session) -> dict:
-    admin = _get_or_create_user(
-        db,
-        username="admin",
-        password="admin123",
-        display_name="Administrator",
-        role="admin",
-    )
+    admin = seed_admin_only(db)
     demo1 = _get_or_create_user(
         db,
         username="demo1",

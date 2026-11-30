@@ -31,8 +31,11 @@ const caption = computed(() => {
         :aria-label="'电器用电构成，共 ' + formatCompact(mix.total) + ' 千瓦时'"
       >
         <div class="donut-center">
-          <strong>{{ formatCompact(mix.total) }}</strong>
-          <span>kWh</span>
+          <template v-if="mix.legend.length">
+            <strong>{{ formatCompact(mix.total) }}</strong>
+            <span>kWh</span>
+          </template>
+          <span v-else class="donut-empty">无分项</span>
         </div>
       </div>
       <div class="mix-legend">
@@ -41,6 +44,9 @@ const caption = computed(() => {
           <span class="mix-name">{{ item.name }}</span>
           <span class="mix-percent">{{ item.percent }}%</span>
         </div>
+        <p v-if="!mix.legend.length" class="mix-empty">
+          该数据源只记录整户总电量（Aggregate），没有分项电器读数。
+        </p>
       </div>
     </div>
   </section>

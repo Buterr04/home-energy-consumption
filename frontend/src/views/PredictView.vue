@@ -1,46 +1,83 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
-import PredictionChart from '../components/PredictionChart.vue'
+import DailyProfileChart from '../components/DailyProfileChart.vue'
 import { useEnergyStore } from '../stores/energy'
-import { formatPeriodCn } from '../utils/format'
+import { formatKwh, formatNumber, formatPeriodCn } from '../utils/format'
 
 const store = useEnergyStore()
 const state = store.state
-const months = Array.from({ length: 12 }, (_, index) => index + 1)
 
-const selectedHousehold = computed(() =>
-  state.households.find(
-    (home) => home.household_id === state.prediction.householdId
-  ) ?? null
+const selectedHousehold = computed(
+  () =>
+    state.households.find(
+      (home) => home.household_id === state.prediction.householdId
+    ) ?? null
 )
 
-const predictionDisplay = computed(() => {
-  const value = state.prediction.liveResult
-  return value == null ? '—' : Number(value).toFixed(2)
+const prediction = computed(() => state.prediction.lastPrediction)
+const months = computed(() => prediction.value?.months ?? [])
+
+const nextMonth = computed(() => months.value[0] ?? null)
+
+const selectedMonthData = computed(() => {
+  const list = months.value
+  if (!list.length) return null
+  return (
+    list.find((month) => month.period === state.prediction.selectedMonth) ??
+    list[0]
+  )
 })
 
-const predictionSubline = computed(() => {
-  const result = state.prediction.lastPrediction
-  if (!result) {
-    return '点击生成预测以调用后端模型'
-  }
-  return `${formatPeriodCn(result.forecast_start_month ?? '')} 起 · 历史截至 ${formatPeriodCn(result.anchor_month ?? '')}`
+const anchorLabel = computed(() => {
+  const result = prediction.value
+  if (!result?.last_reading_date) return '—'
+  return `${formatPeriodCn(result.last_reading_date)} 起`
 })
 
-const historyBasisLabel = computed(() => {
-  const basis = state.prediction.lastPrediction?.history_basis
-  if (!basis) return '—'
-  if (basis === 'aggregate') return 'Aggregate'
-  if (basis === 'mixed') return '混合口径'
-  if (basis === 'appliance_sum') return '分项汇总'
-  return '暂无数据'
+const segmentLabel = computed(() => {
+  const result = prediction.value
+  if (!result) return '—'
+  return `${formatPeriodCn(result.anchor_month ?? '')} 之后`
+})
+
+// The API reports warnings in English; translate the ones the UI can show.
+const WARNING_TEXT: Array<[string, string]> = [
+  ['no hourly readings', '该数据源没有小时级读数，未生成 24 小时曲线。'],
+  ['no history before this month', '该家庭在目标月之前没有历史记录，仅给出月度日均。'],
+  ['Open-Meteo was unreachable', 'Open-Meteo 不可达，月平均温度改用本地参考数据。'],
+  ['very few readings', '该家庭读数很少，预测结果可能不可靠。'],
+]
+
+function localizeWarning(warning: string): string {
+  const match = WARNING_TEXT.find(([needle]) => warning.includes(needle))
+  return match ? match[1] : warning
+}
+
+const visibleWarnings = computed(() => {
+  const warnings = prediction.value?.warnings ?? []
+  const noCurve = Boolean(
+    selectedMonthData.value &&
+      !selectedMonthData.value.average_daily_power_curve_kw.length
+  )
+  return warnings
+    // The empty state below already explains the missing curve.
+    .filter((warning) => !(noCurve && warning.includes('no hourly readings')))
+    .map(localizeWarning)
+})
+
+const modelSummary = computed(() => {
+  const info = state.modelInfo
+  if (!info.version) return ''
+  const mae = info.metrics?.mae
+  return `模型 ${info.version}${mae != null ? ` · MAE ${Number(mae).toFixed(2)} kWh/日` : ''}`
 })
 
 function onHouseholdChange(event: Event): void {
   const householdId = Number((event.target as HTMLSelectElement).value)
   if (Number.isFinite(householdId)) {
     store.selectPredictionHousehold(householdId)
+    void store.runPrediction()
   }
 }
 
@@ -49,7 +86,7 @@ onMounted(() => {
   if (state.prediction.householdId === null && state.households.length) {
     store.selectPredictionHousehold(state.households[0].household_id)
   }
-  if (state.prediction.liveResult === null && !state.prediction.loading) {
+  if (state.prediction.lastPrediction === null && !state.prediction.loading) {
     void store.runPrediction()
   }
 })
@@ -61,10 +98,13 @@ onMounted(() => {
       <div class="predict-form-card">
         <span class="form-kicker">
           <AppIcon name="sparkles" :size="10" />
-          PRETRAINED · DAILY FORECAST
+          REFIT · 2-STAGE FORECAST
         </span>
-        <h2>预测每日用电量</h2>
-        <p>选择家庭后，模型用温度、人口和月份推理，并把该家庭历史曲线与未来预测连续展示。</p>
+        <h2>未来 3 个月用电预测</h2>
+        <p>
+          选择家庭后，模型从其最后一条用电记录之后连续预测 3 个月的日平均与月总用电量；
+          若该数据源有小时级读数，同时给出下一个月典型日的 24 小时功率曲线。
+        </p>
 
         <div class="form-grid">
           <div class="field-group form-span-2">
@@ -88,36 +128,9 @@ onMounted(() => {
             </div>
             <p v-if="selectedHousehold" class="predict-household-meta">
               {{ selectedHousehold.size_median ?? '—' }} 人 ·
-              数据 {{ selectedHousehold.first_date ? formatPeriodCn(selectedHousehold.first_date) : '—' }}
-              至 {{ selectedHousehold.last_date ? formatPeriodCn(selectedHousehold.last_date) : '—' }}
+              数据 {{ formatPeriodCn(selectedHousehold.first_date ?? '') }}
+              至 {{ formatPeriodCn(selectedHousehold.last_date ?? '') }}
             </p>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="predict-month">预测起始月</label>
-            <div class="select-wrap">
-              <select id="predict-month" v-model.number="state.prediction.month">
-                <option v-for="month in months" :key="month" :value="month">
-                  {{ month }} 月
-                </option>
-              </select>
-              <span class="select-chevron"><AppIcon name="chevronDown" :size="12" /></span>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="predict-temperature">室外温度</label>
-            <div class="stepper">
-              <input
-                id="predict-temperature"
-                v-model.number="state.prediction.temperature"
-                type="number"
-                min="-50"
-                max="60"
-                step="0.1"
-              >
-              <span>°C</span>
-            </div>
           </div>
 
           <div class="field-group form-span-2">
@@ -139,8 +152,8 @@ onMounted(() => {
         </div>
 
         <p class="form-help">
-          <strong>POST</strong> /api/v1/ai/predict · 输入 household_id、month、household_size、forecast_monthly_temp_c。
-          历史取最近 12 个月，预测默认从家庭最后数据月的下一个月开始。
+          <strong>POST</strong> /api/v1/ai/predict · 仅需 household_id，可选 household_size。
+          各月温度取 Loughborough 月平均温度（Open-Meteo）。
         </p>
 
         <button
@@ -155,64 +168,108 @@ onMounted(() => {
           />
           {{ state.prediction.loading ? '模型推理中…' : '生成预测' }}
         </button>
+
+        <p v-if="modelSummary" class="predict-model-note">{{ modelSummary }}</p>
       </div>
 
       <div class="predict-result">
         <div class="result-top">
           <span class="result-label">
             <AppIcon name="bolt" :size="12" />
-            预计平均日用电
+            下个月预计日均用电
           </span>
-          <span v-if="selectedHousehold" class="result-home-tag">
-            {{ selectedHousehold.display_name }}
+          <span v-if="prediction" class="result-home-tag">
+            {{ prediction.display_name }}
           </span>
         </div>
         <div class="result-main-value">
-          {{ predictionDisplay }}<small>kWh / 日</small>
+          {{
+            nextMonth ? formatKwh(nextMonth.daily_average_energy_kwh) : '—'
+          }}<small>kWh / 日</small>
         </div>
         <div class="result-subline">
           <i></i>
-          {{ predictionSubline }}
+          {{ nextMonth ? formatPeriodCn(nextMonth.period) : '等待预测' }}
+          · 数据截至 {{ anchorLabel }}
         </div>
+        <div class="result-divider"></div>
+
+        <div
+          v-if="months.length"
+          class="result-months"
+          role="group"
+          aria-label="未来三个月预测结果"
+        >
+          <button
+            v-for="month in months"
+            :key="month.period"
+            class="result-month"
+            :class="{ active: selectedMonthData?.period === month.period }"
+            type="button"
+            @click="store.selectPredictionMonth(month.period)"
+          >
+            <span class="result-month-head">
+              <span class="result-month-period">{{ formatPeriodCn(month.period) }}</span>
+              <span class="result-month-gap">
+                {{ month.gap_months != null ? `+${month.gap_months} 月` : '基准' }}
+              </span>
+            </span>
+            <strong class="result-month-value">
+              {{ formatKwh(month.daily_average_energy_kwh) }}<small>kWh/日</small>
+            </strong>
+            <span class="result-month-meta">
+              {{ formatNumber(Math.round(month.monthly_energy_estimate_kwh)) }} kWh ·
+              {{ month.temperature_c.toFixed(1) }} °C
+            </span>
+            <span class="result-month-curve">
+              {{ month.shape_basis === 'observed' ? '24h 曲线可用' : '无小时数据' }}
+            </span>
+          </button>
+        </div>
+        <p v-else class="result-empty">选择家庭后自动生成未来三个月的预测。</p>
+
         <div class="result-divider"></div>
         <div class="result-facts">
           <div class="result-fact">
-            <span>预测起点</span>
-            <strong>
-              {{
-                state.prediction.lastPrediction?.forecast_start_month
-                  ? formatPeriodCn(state.prediction.lastPrediction.forecast_start_month)
-                  : `${state.prediction.month} 月`
-              }}
-            </strong>
-          </div>
-          <div class="result-fact">
-            <span>温度</span>
-            <strong>{{ state.prediction.temperature }} °C</strong>
-          </div>
-          <div class="result-fact">
             <span>居住人口</span>
-            <strong>{{ state.prediction.size }} 人</strong>
-          </div>
-          <div class="result-fact">
-            <span>历史口径</span>
-            <strong>{{ historyBasisLabel }}</strong>
+            <strong>{{ prediction ? `${prediction.household_size} 人` : '—' }}</strong>
           </div>
         </div>
         <p class="result-note">
-          历史总用电优先使用 Aggregate，缺失时回退到分项汇总；未来除起始月外，其余月份使用该家庭同月份历史均温。
+          日电量按 gap-aware 规则混合“最近观测”与历史 Ridge 模型，越远的月份观测权重越低；
+          点击任一月可查看其 24 小时曲线。地点：{{ prediction?.location ?? 'Loughborough, UK' }}。
         </p>
       </div>
     </section>
 
-    <PredictionChart
-      v-if="state.prediction.lastPrediction"
-      :history="state.prediction.history"
-      :forecast="state.prediction.forecast"
-      :household-name="state.prediction.lastPrediction.display_name"
-      :anchor-month="state.prediction.lastPrediction.anchor_month"
-      :history-basis="state.prediction.lastPrediction.history_basis"
+    <DailyProfileChart
+      v-if="selectedMonthData && selectedMonthData.average_daily_power_curve_kw.length"
+      :period="selectedMonthData.period"
+      :curve="selectedMonthData.average_daily_power_curve_kw"
       :loading="state.prediction.loading"
     />
+
+    <section v-else-if="selectedMonthData" class="card predict-no-curve">
+      <span class="predict-no-curve-icon"><AppIcon name="info" :size="16" /></span>
+      <div>
+        <h2>该数据源没有小时级读数</h2>
+        <p>
+          当前只预测月度日均与月总用电量，不生成 24 小时功率曲线。
+          导入包含小时级读数（如 <code>refit_hourly_total.csv</code>）的数据源后即可查看曲线。
+        </p>
+      </div>
+    </section>
+
+    <ul v-if="visibleWarnings.length" class="predict-warnings">
+      <li v-for="warning in visibleWarnings" :key="warning">
+        <AppIcon name="info" :size="12" />
+        <span>{{ warning }}</span>
+      </li>
+    </ul>
+
+    <p v-if="prediction" class="predict-disclaimer">
+      {{ segmentLabel }}的预测基于该家庭的历史月度记录（界面展示最近
+      {{ prediction.history.length }} 个月）；预测越远，观测权重越低，越依赖历史 Ridge 与季节形状。
+    </p>
   </div>
 </template>

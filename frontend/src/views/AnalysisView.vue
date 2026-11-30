@@ -68,7 +68,8 @@ const mixCaption = computed(() => {
         <div class="breakdown-head">
           <div>
             <h2>电器用电明细</h2>
-            <p>{{ mixCaption }} · 共 {{ formatKwh(mix.total) }} kWh</p>
+            <p v-if="mix.items.length">{{ mixCaption }} · 共 {{ formatKwh(mix.total) }} kWh</p>
+            <p v-else>{{ mixCaption }} · 无分项数据</p>
           </div>
           <span class="micro-label">BREAKDOWN</span>
         </div>
@@ -90,6 +91,9 @@ const mixCaption = computed(() => {
               ></div>
             </div>
           </div>
+          <p v-if="!mix.items.length" class="breakdown-empty">
+            该数据源只记录整户总电量（Aggregate），没有分项电器读数。
+          </p>
         </div>
       </section>
 

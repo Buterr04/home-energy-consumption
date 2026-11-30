@@ -17,17 +17,18 @@ from app.routers import (
     appliances,
     auth,
     consumption,
+    datasources,
     households,
     reports,
 )
-from app.services.linear_model import linear_model_registry
+from app.services.prediction import prediction_registry
 
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    linear_model_registry.load(settings.linear_model_dir)
+    prediction_registry.load(settings.prediction_model_dir)
     yield
 
 
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
 
     for router in (
         auth.router,
+        datasources.router,
         households.router,
         appliances.router,
         consumption.router,

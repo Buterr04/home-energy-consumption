@@ -9,6 +9,8 @@ __pycache__/
 .env
 app.db
 app.db-*
+data_sources/
+cache/
 models/*.joblib
 *.log
 frontend/node_modules/

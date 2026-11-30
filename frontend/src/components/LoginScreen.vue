@@ -8,18 +8,41 @@ const state = store.state
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordVisible = ref(false)
 const showAdvanced = ref(false)
+const sourcesLoading = ref(false)
 const form = reactive({
   base: state.apiBase,
+  dataSource: state.dataSourceId,
   username: '',
   password: ''
 })
 
-async function submit(): Promise<void> {
-  if (state.apiBusy || state.authStatus === 'connecting') return
-  await store.connectApi(form.base, form.username, form.password)
+async function refreshSources(): Promise<void> {
+  if (sourcesLoading.value) return
+  sourcesLoading.value = true
+  try {
+    await store.loadDataSources()
+    form.dataSource = state.dataSourceId
+  } finally {
+    sourcesLoading.value = false
+  }
 }
 
-onMounted(() => {
+async function submit(): Promise<void> {
+  if (state.apiBusy || state.authStatus === 'connecting') return
+  if (!form.dataSource) {
+    store.notify('请先选择数据源。', 'warn')
+    return
+  }
+  await store.connectApi(
+    form.base,
+    form.username,
+    form.password,
+    form.dataSource
+  )
+}
+
+onMounted(async () => {
+  await refreshSources()
   if (window.matchMedia('(min-width: 961px)').matches) {
     usernameInput.value?.focus()
   }
@@ -91,13 +114,52 @@ onMounted(() => {
         <div class="login-form-head">
           <span class="login-form-eyebrow">WELCOME BACK</span>
           <h2>登录 WattHome</h2>
-          <p>使用你的后端账号继续。普通用户与管理员按角色加载各自可访问的数据。</p>
+          <p>先选择数据源，再使用该数据源中的后端账号登录。不同数据源的数据彼此隔离。</p>
         </div>
 
         <div v-if="state.apiError" class="login-error" role="alert">
           <AppIcon name="alert" :size="15" />
           <span>{{ state.apiError }}</span>
         </div>
+
+        <label class="login-field">
+          <span>数据源</span>
+          <div class="login-input login-select" :class="{ loading: sourcesLoading }">
+            <AppIcon name="server" :size="15" />
+            <select
+              v-model="form.dataSource"
+              required
+              :disabled="
+                state.apiBusy ||
+                state.authStatus === 'connecting' ||
+                sourcesLoading ||
+                !state.dataSources.length
+              "
+            >
+              <option v-if="!state.dataSources.length" value="">无可用数据源</option>
+              <option
+                v-for="source in state.dataSources"
+                :key="source.id"
+                :value="source.id"
+                :disabled="!source.available"
+              >
+                {{ source.name }} · {{ source.household_count }} 户{{
+                  source.available ? '' : '（文件缺失）'
+                }}
+              </option>
+            </select>
+          </div>
+        </label>
+
+        <button
+          class="login-source-refresh"
+          type="button"
+          :disabled="sourcesLoading || state.apiBusy"
+          @click="refreshSources"
+        >
+          <AppIcon name="sparkles" :size="11" />
+          {{ sourcesLoading ? '正在读取数据源…' : '刷新数据源列表' }}
+        </button>
 
         <label class="login-field">
           <span>用户名</span>
@@ -160,6 +222,7 @@ onMounted(() => {
               placeholder="/api/v1"
               :disabled="state.apiBusy || state.authStatus === 'connecting'"
               required
+              @change="refreshSources"
             >
           </div>
         </label>

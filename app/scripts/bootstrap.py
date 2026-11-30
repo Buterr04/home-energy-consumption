@@ -58,11 +58,11 @@ def main() -> None:
     finally:
         db.close()
 
-    linear_dir = Path(settings.linear_model_dir)
+    model_dir = Path(settings.prediction_model_dir)
     summary["model"] = {
-        "runtime": str(linear_dir),
-        "ready": (linear_dir / "stage1_linear.joblib").exists()
-        and (linear_dir / "stage2_linear.joblib").exists(),
+        "runtime": str(model_dir),
+        "ready": (model_dir / "stage1_history_ridge.joblib").exists()
+        and (model_dir / "stage2_shared_lr_gapaware.joblib").exists(),
     }
 
     engine.dispose()

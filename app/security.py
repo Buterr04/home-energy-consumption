@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import bcrypt
 import jwt
 
-from app.config import get_settings
+from app.config import DEFAULT_DATA_SOURCE_ID, get_settings
 from app.errors import APIError
 
 
@@ -26,13 +26,19 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, role: str) -> tuple[str, int]:
+def create_access_token(
+    user_id: int,
+    role: str,
+    data_source: str = DEFAULT_DATA_SOURCE_ID,
+) -> tuple[str, int]:
+    """Issue a token bound to the data source chosen at login."""
     settings = get_settings()
     expires_delta = timedelta(minutes=settings.access_token_expire_minutes)
     now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
         "role": role,
+        "ds": data_source or DEFAULT_DATA_SOURCE_ID,
         "iat": int(now.timestamp()),
         "exp": int((now + expires_delta).timestamp()),
     }
