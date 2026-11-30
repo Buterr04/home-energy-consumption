@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
-import { ENDPOINTS, useEnergyStore } from '../stores/energy'
+import { useEnergyStore } from '../stores/energy'
 import { formatKwh, formatPeople, formatPeriodCn } from '../utils/format'
 
 const store = useEnergyStore()
@@ -98,8 +98,7 @@ const rows = computed(() => {
 
         <div class="export-row">
           <span class="export-note">
-            导出接口：GET /api/v1/reports/summary · format=csv<br>
-            将从当前 FastAPI 会话直接下载真实汇总数据。
+            将当前所选家庭的汇总数据下载为 CSV 文件。
           </span>
           <button class="export-button" type="button" @click="store.exportReport()">
             <AppIcon name="download" :size="13" />
@@ -116,38 +115,20 @@ const rows = computed(() => {
               数据源
             </span>
             <span class="source-state" :class="{ live: state.connected }">
-              API 已连接
+              {{ state.connected ? '已连接' : '待连接' }}
             </span>
           </div>
           <p>
-            当前页面使用登录 JWT 请求 FastAPI，图表、预测与报告均来自真实接口。
+            当前报表与图表均基于所选数据源实时生成。
           </p>
-          <div class="source-endpoint">{{ state.apiBase }}</div>
           <button
             class="source-button"
             type="button"
             :disabled="state.loading"
             @click="store.refreshData()"
           >
-            {{ state.loading ? '正在同步…' : '刷新后端数据' }}
+            {{ state.loading ? '正在同步…' : '刷新数据' }}
           </button>
-        </section>
-
-        <section class="source-card">
-          <div class="source-head">
-            <span class="source-title">
-              <AppIcon name="link" :size="14" />
-              已接入接口
-            </span>
-          </div>
-          <div class="endpoint-list">
-            <div v-for="endpoint in ENDPOINTS" :key="endpoint.path" class="endpoint-row">
-              <span :class="['method', { post: endpoint.method === 'POST' }]">
-                {{ endpoint.method }}
-              </span>
-              <span>{{ endpoint.path }}</span>
-            </div>
-          </div>
         </section>
 
         <section class="card recent-card">

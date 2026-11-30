@@ -343,7 +343,7 @@ onMounted(() => {
       <article class="admin-stat">
         <span class="admin-stat-icon violet"><AppIcon name="refresh" :size="15" /></span>
         <span><small>导入批次</small><strong>{{ formatNumber(importTotal) }}</strong></span>
-        <em>GET /admin/imports</em>
+        <em>含校验与正式导入</em>
       </article>
     </section>
 
@@ -446,7 +446,6 @@ onMounted(() => {
               <h2>数据源</h2>
               <p>登录时可选的数据源，数据彼此隔离。</p>
             </div>
-            <span class="admin-api-tag">GET /admin/datasources</span>
           </div>
           <div class="admin-source-list">
             <div
@@ -457,8 +456,8 @@ onMounted(() => {
             >
               <span class="admin-source-icon"><AppIcon name="database" :size="12" /></span>
               <span class="admin-source-copy">
-                <strong>
-                  {{ source.name }}
+                <strong class="admin-source-title">
+                  <span class="admin-source-name-text">{{ source.name }}</span>
                   <em v-if="source.is_default">默认</em>
                   <em v-if="source.id === state.dataSourceId" class="current">当前</em>
                 </strong>
@@ -493,9 +492,8 @@ onMounted(() => {
           <div class="admin-card-head compact">
             <div>
               <h2>新建数据源</h2>
-              <p>导入会创建独立 SQLite，仅内置 admin / admin123。</p>
+              <p>导入会创建独立的数据空间，校验通过后自动写入。</p>
             </div>
-            <span class="admin-api-tag">POST /admin/imports</span>
           </div>
 
           <input
@@ -551,8 +549,7 @@ onMounted(() => {
           <div v-if="importResult" class="admin-import-result">
             <span>{{ importResult.status === 'dry_run' ? '校验完成' : '导入完成' }}</span>
             <p v-if="importResult.data_source_name" class="admin-import-new">
-              新数据源「{{ importResult.data_source_name }}」已创建，可用
-              admin / admin123 登录。
+              新数据源「{{ importResult.data_source_name }}」已创建，可立即登录使用。
             </p>
             <dl>
               <div><dt>总行数</dt><dd>{{ formatNumber(importResult.total_rows) }}</dd></div>
@@ -567,7 +564,7 @@ onMounted(() => {
           <div class="admin-card-head compact">
             <div>
               <h2>最近导入</h2>
-              <p>后端返回的最新 {{ imports.length }} 条记录</p>
+              <p>最新 {{ imports.length }} 条导入记录</p>
             </div>
           </div>
           <div class="admin-history-list">

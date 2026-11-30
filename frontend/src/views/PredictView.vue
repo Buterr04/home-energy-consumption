@@ -152,8 +152,7 @@ onMounted(() => {
         </div>
 
         <p class="form-help">
-          <strong>POST</strong> /api/v1/ai/predict · 仅需 household_id，可选 household_size。
-          各月温度取 Loughborough 月平均温度（Open-Meteo）。
+          将基于该家庭的历史用电与当地月平均温度，生成未来三个月的日均和月总用电。
         </p>
 
         <button

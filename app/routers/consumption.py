@@ -131,15 +131,21 @@ def consumption_average(
 def consumption_breakdown(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-    household_id: Annotated[int, Query()],
+    household_id: Annotated[int | None, Query()] = None,
+    household_ids: Annotated[list[int] | None, Query()] = None,
     start_date: date | None = None,
     end_date: date | None = None,
 ) -> BreakdownResponse:
-    ensure_household_access(db, user, [household_id])
+    requested_ids = list(household_ids or [])
+    if household_id is not None:
+        requested_ids.insert(0, household_id)
+    ids = _normalize_ids(requested_ids)
+    ensure_household_access(db, user, ids)
     start, end = resolve_date_range(db, start_date, end_date, "day")
-    data = breakdown_data(db, household_id, start, end)
+    data = breakdown_data(db, ids, start, end)
     return BreakdownResponse(
         household_id=data["household_id"],
+        household_ids=data["household_ids"],
         start_date=data["start_date"],
         end_date=data["end_date"],
         total_kwh=data["total_kwh"],

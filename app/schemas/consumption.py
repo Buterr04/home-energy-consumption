@@ -51,7 +51,8 @@ class BreakdownItem(BaseModel):
 
 
 class BreakdownResponse(BaseModel):
-    household_id: int
+    household_id: int | None
+    household_ids: list[int]
     start_date: str
     end_date: str
     total_kwh: float

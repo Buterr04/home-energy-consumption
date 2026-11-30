@@ -99,18 +99,6 @@ export const FILTER_OPTIONS: Array<{ id: FilterMode; label: string }> = [
   { id: 'exclude-fridge', label: '排除冰箱' }
 ]
 
-export const ENDPOINTS = [
-  { method: 'POST', path: '/auth/login' },
-  { method: 'GET', path: '/auth/me' },
-  { method: 'GET', path: '/households' },
-  { method: 'GET', path: '/consumption/series' },
-  { method: 'GET', path: '/consumption/average' },
-  { method: 'GET', path: '/consumption/breakdown' },
-  { method: 'GET', path: '/ai/model' },
-  { method: 'POST', path: '/ai/predict' },
-  { method: 'GET', path: '/reports/summary' }
-]
-
 const EMPTY_MODEL: ModelInfo = {
   version: '',
   trained_at: null,
@@ -167,7 +155,7 @@ function activeEndDate(): string {
     .map((home) => home.last_date)
     .filter((date): date is string => Boolean(date))
     .sort()
-  return dates.length ? dates[dates.length - 1] : isoDate(new Date())
+  return dates.length ? dates[0] : isoDate(new Date())
 }
 
 function granularity(): Granularity {
@@ -302,11 +290,12 @@ async function loadLiveData(): Promise<void> {
     const averageParams = new URLSearchParams(seriesParams)
     averageParams.delete('household_ids')
     averageParams.set('scope', 'accessible')
-    const breakdownParams = new URLSearchParams({
-      household_id: String(energy.selectedIds[0]),
-      start_date: range.start,
-      end_date: range.end
-    })
+    const breakdownParams = new URLSearchParams()
+    energy.selectedIds.forEach((id) =>
+      breakdownParams.append('household_ids', String(id))
+    )
+    breakdownParams.set('start_date', range.start)
+    breakdownParams.set('end_date', range.end)
     const [seriesResponse, averageResponse, breakdownResponse] = await Promise.all([
       api.series(seriesParams),
       api.average(averageParams),
@@ -346,7 +335,7 @@ async function loadLiveData(): Promise<void> {
       handleSessionExpired()
       return
     }
-    notify(error instanceof Error ? error.message : '载入后端数据失败。', 'warn')
+    notify(error instanceof Error ? error.message : '载入数据失败。', 'warn')
   } finally {
     if (sequence === requestSeq) energy.loading = false
   }
@@ -364,7 +353,7 @@ function notify(message: string, tone: 'default' | 'warn' = 'default'): void {
 
 async function refreshData(): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录后端服务。', 'warn')
+    notify('请先登录。', 'warn')
     return
   }
   try {
@@ -383,7 +372,7 @@ async function refreshData(): Promise<void> {
     }
     resetPredictionOutput()
     await loadLiveData()
-    notify('已从 FastAPI 刷新当前数据。')
+    notify('已刷新当前数据。')
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       handleSessionExpired()
@@ -395,7 +384,7 @@ async function refreshData(): Promise<void> {
 
 async function toggleHousehold(id: number): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录后端服务。', 'warn')
+    notify('请先登录。', 'warn')
     return
   }
   const index = energy.selectedIds.indexOf(id)
@@ -450,11 +439,11 @@ function errorMessage(error: unknown): string {
       return '所选数据源文件不可用，请重新选择或联系管理员。'
     }
     if (error.code === 'NETWORK_ERROR') {
-      return `无法连接后端 ${energy.apiBase}，请确认 FastAPI 已启动。`
+      return '无法连接数据服务，请检查服务状态后重试。'
     }
     return error.message
   }
-  return error instanceof Error ? error.message : '无法连接后端。'
+  return error instanceof Error ? error.message : '无法连接数据服务。'
 }
 
 async function loadDataSources(): Promise<void> {
@@ -529,7 +518,7 @@ async function connectApi(
     energy.authStatus = 'authenticated'
     resetPredictionOutput()
     await loadLiveData()
-    notify(`已连接后端，登录用户：${energy.user.display_name || energy.user.username}`)
+    notify(`登录成功：${energy.user.display_name || energy.user.username}`)
     return true
   } catch (error) {
     setAccessToken(null)
@@ -547,7 +536,7 @@ function disconnectApi(): void {
   clearData()
   energy.authStatus = 'anonymous'
   energy.apiError = ''
-  notify('已退出当前后端会话。')
+  notify('已退出登录。')
 }
 
 async function restoreSession(): Promise<void> {
@@ -610,7 +599,7 @@ function selectPredictionMonth(period: string): void {
 
 async function runPrediction(): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录后端服务。', 'warn')
+    notify('请先登录。', 'warn')
     return
   }
   const householdId = energy.prediction.householdId
@@ -642,7 +631,7 @@ async function runPrediction(): Promise<void> {
 
 async function exportReport(): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录后端服务。', 'warn')
+    notify('请先登录。', 'warn')
     return
   }
   try {

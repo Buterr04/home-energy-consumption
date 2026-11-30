@@ -76,10 +76,10 @@ const hiddenHouseholdCount = computed(() => {
   return Math.max(0, matched.length - visibleHouseholds.value.length)
 })
 const connectionLabel = computed(() => {
-  if (state.authStatus === 'connecting') return '正在连接后端…'
-  if (state.connected) return isAdmin.value ? 'FastAPI · 管理员会话' : 'FastAPI 已连接'
-  if (state.authStatus === 'offline') return '后端连接失败'
-  return '需要登录后端'
+  if (state.authStatus === 'connecting') return '正在同步数据…'
+  if (state.connected) return isAdmin.value ? '管理员模式' : '数据已同步'
+  if (state.authStatus === 'offline') return '数据连接失败'
+  return '请先登录'
 })
 
 function navigate(path: string): void {
@@ -243,9 +243,9 @@ onBeforeUnmount(() => {
           <div class="popover-head">
             <strong>{{ userName }}</strong>
             <span v-if="state.user">
-              @{{ state.user.username }} · {{ userRoleLabel }} · API 会话
+              @{{ state.user.username }} · {{ userRoleLabel }} · 已登录
             </span>
-            <span v-else>后端会话未建立</span>
+            <span v-else>尚未登录</span>
             <span>数据源：{{ dataSourceLabel }}</span>
           </div>
           <button
@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
             @click="profileOpen = false; store.refreshData()"
           >
             <AppIcon name="refresh" :size="13" />
-            刷新后端数据
+            刷新数据
           </button>
           <button
             v-if="state.connected"

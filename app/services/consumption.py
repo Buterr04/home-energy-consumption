@@ -214,7 +214,7 @@ def average_data(
 
 def breakdown_data(
     db: Session,
-    household_id: int,
+    household_ids: list[int],
     start_date: date,
     end_date: date,
 ) -> dict:
@@ -226,7 +226,7 @@ def breakdown_data(
         )
         .join(Appliance, Appliance.id == EnergyReading.appliance_id)
         .where(
-            EnergyReading.household_id == household_id,
+            EnergyReading.household_id.in_(household_ids),
             EnergyReading.reading_date >= start_date.isoformat(),
             EnergyReading.reading_date <= end_date.isoformat(),
         )
@@ -251,7 +251,8 @@ def breakdown_data(
         for row in rows
     ]
     return {
-        "household_id": household_id,
+        "household_id": household_ids[0] if len(household_ids) == 1 else None,
+        "household_ids": household_ids,
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "total_kwh": total,

@@ -92,7 +92,7 @@ function goPredict(): void {
                 class="status-dot"
                 :class="{ live: state.loading }"
               ></span>
-              <span>{{ state.loading ? '正在同步数据' : 'FastAPI 已连接' }}</span>
+              <span>{{ state.loading ? '正在同步数据' : '数据已同步' }}</span>
             </span>
             <span v-if="isAdmin" class="role-chip">ADMIN</span>
             <div v-if="state.connected && showRangeControls" class="segmented" aria-label="时间范围">

@@ -581,7 +581,8 @@ Authorization: Bearer <token>
 
 ```http
 GET /api/v1/consumption/breakdown
-  ?household_id=94
+  ?household_ids=94
+  &household_ids=95
   &start_date=2023-01-01
   &end_date=2023-12-31
 Authorization: Bearer <token>
@@ -591,7 +592,8 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "household_id": 94,
+  "household_id": null,
+  "household_ids": [94, 95],
   "start_date": "2023-01-01",
   "end_date": "2023-12-31",
   "total_kwh": 312.4,
@@ -612,7 +614,9 @@ Authorization: Bearer <token>
 }
 ```
 
-说明：`share` 保留 3 位小数；`items` 按 `kwh` 降序。
+说明：支持重复传入 `household_ids` 聚合多个家庭（最多 5 户）；单户请求仍兼容
+`household_id=94`，此时 `household_id` 为 94，`household_ids` 为 `[94]`。
+`share` 保留 3 位小数；`items` 按 `kwh` 降序。
 
 ### 6.10 模型信息
 

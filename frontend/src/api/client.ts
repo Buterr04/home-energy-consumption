@@ -81,7 +81,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      `无法连接 ${apiBase}。请确认 FastAPI 已启动，或检查数据源地址。`,
+      '无法连接数据服务，请检查服务状态后重试。',
       'NETWORK_ERROR'
     )
   }

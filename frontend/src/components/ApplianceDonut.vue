@@ -17,12 +17,14 @@ const chartEl = ref<HTMLElement | null>(null)
 let chartInstance: ChartInstance | null = null
 let resizeObserver: ResizeObserver | null = null
 const caption = computed(() => {
+  let period = ''
   if (store.granularity() === 'month') {
     const range = store.rangeParams()
-    return `${formatPeriodCn(range.start)} — ${formatPeriodCn(range.end)}`
+    period = `${formatPeriodCn(range.start)} — ${formatPeriodCn(range.end)}`
+  } else {
+    period = state.rangeMode === '7d' ? '近 7 天' : '近 30 天'
   }
-  if (state.rangeMode === '7d') return '近 7 天'
-  return '近 30 天'
+  return `${period} · ${state.selectedIds.length} 户合计`
 })
 
 interface DonutSlice {
@@ -166,7 +168,13 @@ watch(chartOption, updateChart)
           ref="chartEl"
           class="echart-canvas donut-chart"
           role="img"
-          :aria-label="'电器用电构成，共 ' + formatCompact(mix.total) + ' 千瓦时'"
+          :aria-label="
+            '所选 ' +
+            state.selectedIds.length +
+            ' 户家庭的电器用电构成，共 ' +
+            formatCompact(mix.total) +
+            ' 千瓦时'
+          "
         ></div>
         <div class="donut-center">
           <template v-if="mix.legend.length">

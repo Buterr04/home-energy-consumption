@@ -7,10 +7,8 @@ const store = useEnergyStore()
 const state = store.state
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordVisible = ref(false)
-const showAdvanced = ref(false)
 const sourcesLoading = ref(false)
 const form = reactive({
-  base: state.apiBase,
   dataSource: state.dataSourceId,
   username: '',
   password: ''
@@ -34,7 +32,7 @@ async function submit(): Promise<void> {
     return
   }
   await store.connectApi(
-    form.base,
+    state.apiBase,
     form.username,
     form.password,
     form.dataSource
@@ -65,7 +63,7 @@ onMounted(async () => {
       <div class="login-brand-copy">
         <span class="login-kicker">ENERGY · INSIGHT · FORECAST</span>
         <h1>把家庭用电，<br>看得更清楚。</h1>
-        <p>连接 FastAPI 后端后，实时查看家庭趋势、电器构成、智能预测与可导出报告。</p>
+        <p>登录后即可实时查看家庭趋势、电器构成、智能预测与可导出报告。</p>
       </div>
 
       <div class="login-visual" aria-hidden="true">
@@ -96,7 +94,7 @@ onMounted(async () => {
         <div class="login-visual-stats">
           <div><span>趋势分析</span><strong>Real-time</strong></div>
           <div><span>模型推理</span><strong>Offline</strong></div>
-          <div><span>访问权限</span><strong>JWT</strong></div>
+          <div><span>访问权限</span><strong>角色隔离</strong></div>
         </div>
       </div>
 
@@ -106,7 +104,7 @@ onMounted(async () => {
         <li><AppIcon name="shield" :size="15" /><span>基于角色的数据访问控制</span></li>
       </ul>
 
-      <p class="login-brand-foot">FastAPI · SQLite · Vue 3 · Role-based access</p>
+      <p class="login-brand-foot">趋势分析 · 用电预测 · 数据洞察</p>
     </section>
 
     <section class="login-form-panel">
@@ -114,7 +112,7 @@ onMounted(async () => {
         <div class="login-form-head">
           <span class="login-form-eyebrow">WELCOME BACK</span>
           <h2>登录 WattHome</h2>
-          <p>先选择数据源，再使用该数据源中的后端账号登录。不同数据源的数据彼此隔离。</p>
+          <p>选择数据源后使用对应账号登录，不同数据源的数据彼此隔离。</p>
         </div>
 
         <div v-if="state.apiError" class="login-error" role="alert">
@@ -170,7 +168,7 @@ onMounted(async () => {
               v-model.trim="form.username"
               type="text"
               autocomplete="username"
-              placeholder="输入后端用户名"
+              placeholder="输入用户名"
               required
               :disabled="state.apiBusy || state.authStatus === 'connecting'"
             >
@@ -201,33 +199,6 @@ onMounted(async () => {
         </label>
 
         <button
-          class="login-advanced-toggle"
-          type="button"
-          @click="showAdvanced = !showAdvanced"
-        >
-          后端地址
-          <span>{{ state.apiBase }}</span>
-          <AppIcon name="chevronDown" :size="11" />
-        </button>
-
-        <label v-if="showAdvanced" class="login-field login-advanced">
-          <span>API Base URL</span>
-          <div class="login-input">
-            <AppIcon name="server" :size="15" />
-            <input
-              v-model.trim="form.base"
-              type="text"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="/api/v1"
-              :disabled="state.apiBusy || state.authStatus === 'connecting'"
-              required
-              @change="refreshSources"
-            >
-          </div>
-        </label>
-
-        <button
           class="login-submit"
           type="submit"
           :disabled="state.apiBusy || state.authStatus === 'connecting'"
@@ -241,16 +212,16 @@ onMounted(async () => {
             state.apiBusy
               ? '正在登录并加载数据…'
               : state.authStatus === 'connecting'
-                ? '正在恢复后端会话…'
+                ? '正在恢复登录会话…'
                 : '登录'
           }}
         </button>
 
         <div class="login-session-note">
           <span class="status-dot" :class="{ live: state.authStatus === 'connecting' }"></span>
-          <span v-if="state.authStatus === 'connecting'">正在恢复后端会话…</span>
-          <span v-else-if="state.authStatus === 'offline'">后端暂不可用，请检查服务状态后重试</span>
-          <span v-else>JWT 仅保存在当前浏览器会话中</span>
+          <span v-if="state.authStatus === 'connecting'">正在恢复登录会话…</span>
+          <span v-else-if="state.authStatus === 'offline'">服务暂不可用，请稍后重试</span>
+          <span v-else>登录信息仅保存在当前浏览器会话中</span>
         </div>
       </form>
     </section>

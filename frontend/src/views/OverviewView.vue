@@ -118,7 +118,7 @@ const relativeUsage = computed(() =>
 const relativeDelta = computed(() => relativeUsage.value - 100)
 const scoreValue = computed(() => Math.min(100, Math.max(0, relativeUsage.value)))
 const relativeTitle = computed(() => {
-  if (!averageAccessible.value) return '等待后端数据'
+  if (!averageAccessible.value) return '等待数据'
   if (relativeUsage.value < 95) return '低于可访问家庭平均'
   if (relativeUsage.value > 105) return '高于可访问家庭平均'
   return '接近可访问家庭平均'

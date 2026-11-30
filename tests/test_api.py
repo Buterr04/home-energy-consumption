@@ -108,6 +108,28 @@ def test_average_breakdown_and_report(
     assert breakdown.status_code == 200
     assert breakdown.json()["total_kwh"] > 0
     assert len(breakdown.json()["items"]) == 2
+    assert breakdown.json()["household_id"] == 1
+    assert breakdown.json()["household_ids"] == [1]
+
+    breakdown_two = client.get(
+        "/api/v1/consumption/breakdown",
+        params={"household_id": 2},
+        headers=auth_headers(demo_token),
+    )
+    assert breakdown_two.status_code == 200
+
+    breakdown_multi = client.get(
+        "/api/v1/consumption/breakdown",
+        params=[("household_ids", 1), ("household_ids", 2)],
+        headers=auth_headers(demo_token),
+    )
+    assert breakdown_multi.status_code == 200
+    multi_body = breakdown_multi.json()
+    assert multi_body["household_id"] is None
+    assert multi_body["household_ids"] == [1, 2]
+    assert multi_body["total_kwh"] == round(
+        breakdown.json()["total_kwh"] + breakdown_two.json()["total_kwh"], 3
+    )
 
     appliances = client.get(
         "/api/v1/appliances", headers=auth_headers(demo_token)

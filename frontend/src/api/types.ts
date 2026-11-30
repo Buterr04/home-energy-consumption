@@ -128,7 +128,8 @@ export interface BreakdownItem {
 }
 
 export interface BreakdownResponse {
-  household_id: number
+  household_id: number | null
+  household_ids: number[]
   start_date: string
   end_date: string
   total_kwh: number
