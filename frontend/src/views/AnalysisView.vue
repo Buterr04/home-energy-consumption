@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import CompareTable from '../components/CompareTable.vue'
+import RadialGaugeChart from '../components/RadialGaugeChart.vue'
 import TrendChart from '../components/TrendChart.vue'
 import { useEnergyStore } from '../stores/energy'
 import { applianceMix } from '../utils/appliances'
@@ -103,10 +104,15 @@ const mixCaption = computed(() => {
           <p>当前请求区间内实际返回的周期</p>
         </div>
         <div class="quality-body">
-          <div
-            class="quality-ring"
-            :style="{ '--quality': periodCoverage.percent }"
-          >
+          <div class="quality-ring">
+            <RadialGaugeChart
+              class="quality-ring-chart"
+              :value="periodCoverage.percent"
+              color="#34c759"
+              track-color="rgba(66, 181, 100, 0.10)"
+              :thickness="9"
+              label="数据覆盖率"
+            />
             <div class="quality-ring-copy">
               <strong>{{ periodCoverage.percent.toFixed(1) }}%</strong>
               <span>COVERED</span>

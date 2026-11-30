@@ -11,7 +11,6 @@ export function applianceMix(breakdown: BreakdownItem[]): {
   items: MixItem[]
   total: number
   legend: Array<{ name: string; color: string; percent: string }>
-  gradient: string
 } {
   const total = breakdown.reduce((sum, item) => sum + (item.kwh || 0), 0)
   const items = breakdown
@@ -46,19 +45,9 @@ export function applianceMix(breakdown: BreakdownItem[]): {
     })
   }
 
-  let current = 0
-  const segments = baseLegend.map((item) => {
-    const start = current
-    current += Number(item.percent)
-    return `${item.color} ${start}% ${current}%`
-  })
-  const remainder = Math.max(0, 100 - current)
-  if (remainder > 0.2) segments.push(`#edf0f5 ${current}% 100%`)
-
   return {
     items,
     total,
-    legend: baseLegend,
-    gradient: `conic-gradient(${segments.join(',')})`
+    legend: baseLegend
   }
 }

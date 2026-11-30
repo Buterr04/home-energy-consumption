@@ -1,12 +1,9 @@
 import type { AverageSeriesPoint, Granularity, HouseholdSeries } from '../api/types'
 import { PALETTE } from '../data/constants'
-import { axisValue, formatPeriodShort } from './format'
 
-export interface ChartPoint {
-  x: number
-  y: number
-  value: number
+export interface ChartLastPoint {
   index: number
+  value: number
 }
 
 export interface ChartSeries {
@@ -14,69 +11,29 @@ export interface ChartSeries {
   display_name: string
   color: string
   values: Array<number | null>
-  paths: string[]
-  lastPoint: ChartPoint | null
+  lastPoint: ChartLastPoint | null
 }
 
-export interface ChartGeometry {
-  width: number
-  height: number
-  pad: { top: number; right: number; bottom: number; left: number }
-  plotWidth: number
-  plotHeight: number
-  yMin: number
-  yMax: number
+export interface ChartPeakPoint {
+  period: string
+  value: number
+}
+
+export interface ChartData {
   periods: string[]
   avgValues: Array<number | null>
   series: ChartSeries[]
-  yTicks: Array<{ value: number; y: number; label: string }>
-  xTicks: Array<{ index: number; x: number; label: string }>
-  avgPaths: string[]
-  avgAreas: string[]
-  peakPoint: { x: number; y: number; period: string; value: number } | null
+  peakPoint: ChartPeakPoint | null
   axisUnit: string
-  hoverX: number
-}
-
-function linePath(points: ChartPoint[]): string {
-  if (!points.length) return ''
-  const first = points[0]
-  if (points.length === 1) {
-    return `M ${first.x.toFixed(2)} ${first.y.toFixed(2)} L ${(first.x + 0.6).toFixed(2)} ${first.y.toFixed(2)}`
-  }
-
-  const parts = [`M ${first.x.toFixed(2)} ${first.y.toFixed(2)}`]
-  for (let index = 1; index < points.length; index += 1) {
-    parts.push(`L ${points[index].x.toFixed(2)} ${points[index].y.toFixed(2)}`)
-  }
-  return parts.join(' ')
-}
-
-function tickIndexes(count: number, width: number): number[] {
-  if (count <= 1) return count ? [0] : []
-  const maxTicks = width < 420 ? 4 : width < 680 ? 5 : 7
-  if (count <= maxTicks) {
-    return Array.from({ length: count }, (_, index) => index)
-  }
-  const indexes = new Set<number>()
-  for (let slot = 0; slot < maxTicks; slot += 1) {
-    indexes.add(Math.round(((count - 1) * slot) / (maxTicks - 1)))
-  }
-  return Array.from(indexes).sort((a, b) => a - b)
+  yMin: number
+  yMax: number
 }
 
 export function buildChart(
   seriesData: HouseholdSeries[],
   averageData: AverageSeriesPoint[],
-  granularity: Granularity,
-  hoverIndex: number | null,
-  _hoverPercent: number,
-  width = 920,
-  height = 320
-): ChartGeometry {
-  const pad = { top: 24, right: 16, bottom: 34, left: 44 }
-  const plotWidth = width - pad.left - pad.right
-  const plotHeight = height - pad.top - pad.bottom
+  granularity: Granularity
+): ChartData {
   const periodSet = new Set<string>()
   seriesData.forEach((series) => series.points.forEach((point) => periodSet.add(point.period)))
   averageData.forEach((point) => periodSet.add(point.period))
@@ -84,23 +41,13 @@ export function buildChart(
 
   if (!periods.length) {
     return {
-      width,
-      height,
-      pad,
-      plotWidth,
-      plotHeight,
-      yMin: 0,
-      yMax: 1,
       periods,
       avgValues: [],
       series: [],
-      yTicks: [],
-      xTicks: [],
-      avgPaths: [],
-      avgAreas: [],
       peakPoint: null,
       axisUnit: granularity === 'month' ? 'KWH / MONTH' : 'KWH / DAY',
-      hoverX: 0
+      yMin: 0,
+      yMax: 1
     }
   }
 
@@ -116,10 +63,10 @@ export function buildChart(
       })
     }
   })
-  const avgValues = periods.map((period) => {
+  const avgValues = periods.map((period, index) => {
     if (avgMap.has(period)) return avgMap.get(period) ?? null
     const values = rawSeries
-      .map((series) => series.values[periods.indexOf(period)])
+      .map((series) => series.values[index])
       .filter((value): value is number => value !== null && Number.isFinite(value))
     return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
   })
@@ -130,63 +77,22 @@ export function buildChart(
   const rawMin = allValues.length ? Math.min(...allValues) : 0
   const rawMax = allValues.length ? Math.max(...allValues) : 1
   const span = Math.max(rawMax - rawMin, granularity === 'month' ? 8 : 0.6)
-  const lower = Math.max(0, rawMin - span * 0.18)
-  const upper = rawMax + span * 0.22
-  const yMin = Number(lower.toFixed(1))
-  const yMax = Number(upper.toFixed(1))
-  const xAt = (index: number) => pad.left + (plotWidth * index) / Math.max(1, periods.length - 1)
-  const yAt = (value: number) => pad.top + plotHeight - ((value - yMin) / Math.max(0.001, yMax - yMin)) * plotHeight
-
-  const buildPaths = (values: Array<number | null>): string[] => {
-    const points = values
-      .map((value, index) =>
-        value === null || !Number.isFinite(value)
-          ? null
-          : { x: xAt(index), y: yAt(value), value, index }
-      )
-      .filter((point): point is ChartPoint => point !== null)
-    return points.length ? [linePath(points)] : []
-  }
+  const yMin = Number(Math.max(0, rawMin - span * 0.18).toFixed(1))
+  const yMax = Number((rawMax + span * 0.22).toFixed(1))
 
   const series = rawSeries.map((item) => {
-    const numericPoints = item.values
-      .map((value, index) =>
-        value === null ? null : { x: xAt(index), y: yAt(value), index, value }
-      )
-      .filter((point): point is ChartPoint => point !== null)
+    let lastPoint: ChartLastPoint | null = null
+    item.values.forEach((value, index) => {
+      if (value !== null && Number.isFinite(value)) {
+        lastPoint = { index, value }
+      }
+    })
     return {
       household_id: item.household_id,
       display_name: item.display_name,
       color: item.color,
       values: item.values,
-      paths: buildPaths(item.values),
-      lastPoint: numericPoints.length ? numericPoints[numericPoints.length - 1] : null
-    }
-  })
-
-  const bottomY = pad.top + plotHeight
-  const avgPoints = avgValues
-    .map((value, index) =>
-      value === null ? null : { x: xAt(index), y: yAt(value), value, index }
-    )
-    .filter((point): point is ChartPoint => point !== null)
-  const avgPaths = avgPoints.length ? [linePath(avgPoints)] : []
-  const avgAreas =
-    avgPoints.length > 1
-      ? [
-          `M ${avgPoints[0].x.toFixed(2)} ${bottomY} L ${avgPoints
-            .map((point) => `${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
-            .join(' L ')} L ${avgPoints[avgPoints.length - 1].x.toFixed(2)} ${bottomY} Z`
-        ]
-      : []
-
-  const yTicks = Array.from({ length: 4 }, (_, index) => {
-    const ratio = index / 3
-    const value = yMax - (yMax - yMin) * ratio
-    return {
-      value: Number(value.toFixed(1)),
-      y: pad.top + plotHeight * ratio,
-      label: axisValue(value)
+      lastPoint
     }
   })
 
@@ -198,34 +104,18 @@ export function buildChart(
   const peakPoint =
     maxIndex >= 0
       ? {
-          x: xAt(maxIndex),
-          y: yAt(avgValues[maxIndex] ?? 0),
           period: periods[maxIndex],
           value: avgValues[maxIndex] ?? 0
         }
       : null
 
   return {
-    width,
-    height,
-    pad,
-    plotWidth,
-    plotHeight,
-    yMin,
-    yMax,
     periods,
     avgValues,
     series,
-    yTicks,
-    xTicks: tickIndexes(periods.length, width).map((index) => ({
-      index,
-      x: xAt(index),
-      label: formatPeriodShort(periods[index])
-    })),
-    avgPaths,
-    avgAreas,
     peakPoint,
     axisUnit: granularity === 'month' ? 'KWH / MONTH' : 'KWH / DAY',
-    hoverX: hoverIndex === null ? 0 : xAt(hoverIndex)
+    yMin,
+    yMax
   }
 }

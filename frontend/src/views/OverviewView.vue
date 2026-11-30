@@ -5,6 +5,7 @@ import AppIcon from '../components/AppIcon.vue'
 import CompareTable from '../components/CompareTable.vue'
 import InsightList from '../components/InsightList.vue'
 import MetricCard, { type DashboardMetric } from '../components/MetricCard.vue'
+import RadialGaugeChart from '../components/RadialGaugeChart.vue'
 import TrendChart from '../components/TrendChart.vue'
 import { useEnergyStore } from '../stores/energy'
 import { buildChart } from '../utils/chart'
@@ -14,7 +15,7 @@ const store = useEnergyStore()
 const state = store.state
 
 const chart = computed(() =>
-  buildChart(state.seriesData, state.averageData, store.granularity(), null, 0)
+  buildChart(state.seriesData, state.averageData, store.granularity())
 )
 
 const metrics = computed<DashboardMetric[]>(() => {
@@ -90,22 +91,9 @@ const metrics = computed<DashboardMetric[]>(() => {
   ]
 })
 
-const sparklinePath = computed(() => {
-  const values = chart.value.avgValues
-    .map((value, index) => ({ value, index }))
-    .filter((point): point is { value: number; index: number } => point.value !== null)
-  if (values.length < 2) return ''
-  const min = Math.min(...values.map((point) => point.value))
-  const max = Math.max(...values.map((point) => point.value))
-  const range = Math.max(max - min, 0.001)
-  return values
-    .map((point, index) => {
-      const x = 2 + (96 * index) / (values.length - 1)
-      const y = 27 - ((point.value - min) / range) * 23
-      return `${index ? 'L' : 'M'} ${x.toFixed(2)} ${y.toFixed(2)}`
-    })
-    .join(' ')
-})
+const sparklineValues = computed(() =>
+  chart.value.avgValues.filter((value): value is number => value !== null)
+)
 
 const averageAccessible = computed(() => {
   const values = state.households
@@ -135,8 +123,6 @@ const relativeTitle = computed(() => {
   if (relativeUsage.value > 105) return '高于可访问家庭平均'
   return '接近可访问家庭平均'
 })
-const scoreDash = 2 * Math.PI * 35
-const scoreOffset = computed(() => scoreDash * (1 - scoreValue.value / 100))
 const validPeriodCount = computed(
   () =>
     state.seriesData
@@ -152,7 +138,7 @@ const validPeriodCount = computed(
         v-for="metric in metrics"
         :key="metric.label"
         :metric="metric"
-        :sparkline="sparklinePath"
+        :sparkline-values="sparklineValues"
       />
     </section>
 
@@ -170,17 +156,15 @@ const validPeriodCount = computed(
           </div>
           <div class="score-body">
             <div class="score-ring">
-              <svg viewBox="0 0 88 88" aria-hidden="true">
-                <circle class="score-ring-track" cx="44" cy="44" r="35" />
-                <circle
-                  class="score-ring-value"
-                  cx="44"
-                  cy="44"
-                  r="35"
-                  :stroke-dasharray="scoreDash"
-                  :stroke-dashoffset="scoreOffset"
-                />
-              </svg>
+              <RadialGaugeChart
+                class="score-ring-chart"
+                :value="scoreValue"
+                color="#b9e56d"
+                track-color="rgba(255, 255, 255, 0.12)"
+                :thickness="6"
+                glow
+                label="相对用能水平"
+              />
               <div class="score-ring-copy">
                 <strong>{{ relativeUsage ? relativeUsage.toFixed(0) : '—' }}</strong>
                 <span>% AVG</span>

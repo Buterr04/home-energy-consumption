@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { EChartsOption } from 'echarts'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { echarts, type ChartInstance } from '../utils/echarts'
 import { formatPeriodCn } from '../utils/format'
 
 const props = withDefaults(
@@ -11,21 +13,9 @@ const props = withDefaults(
   { loading: false }
 )
 
-// The chart is drawn in real CSS pixels (viewBox tracks the measured width) so
-// the axis labels keep the same size as the rest of the UI.
-const stage = ref<HTMLElement | null>(null)
-const chartWidth = ref(860)
+const chartEl = ref<HTMLElement | null>(null)
+let chartInstance: ChartInstance | null = null
 let resizeObserver: ResizeObserver | null = null
-
-const PAD = { top: 22, right: 16, bottom: 30, left: 46 }
-
-const width = computed(() => chartWidth.value)
-const height = computed(() =>
-  Math.min(300, Math.max(190, Math.round(chartWidth.value * 0.24)))
-)
-const plotWidth = computed(() => Math.max(120, width.value - PAD.left - PAD.right))
-const plotHeight = computed(() => Math.max(80, height.value - PAD.top - PAD.bottom))
-const baseline = computed(() => PAD.top + plotHeight.value)
 
 const values = computed(() => {
   const curve = props.curve ?? []
@@ -34,6 +24,7 @@ const values = computed(() => {
   )
 })
 
+const hours = computed(() => values.value.map((_, hour) => hour))
 const peakValue = computed(() => Math.max(...values.value, 0))
 const peakHour = computed(() => {
   const list = values.value
@@ -47,75 +38,163 @@ const yMax = computed(() => Math.max(peakValue.value * 1.15, 0.1))
 const dailyTotal = computed(() =>
   values.value.reduce((sum, value) => sum + value, 0)
 )
-
-function xAt(hour: number): number {
-  return PAD.left + (plotWidth.value * hour) / 23
-}
-
-function yAt(value: number): number {
-  return baseline.value - (value / yMax.value) * plotHeight.value
-}
-
-const points = computed(() =>
-  values.value.map((value, hour) => ({
-    hour,
-    value,
-    x: xAt(hour),
-    y: yAt(value)
-  }))
-)
-
-const linePath = computed(() =>
-  points.value
-    .map(
-      (point, index) =>
-        `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`
-    )
-    .join(' ')
-)
-
-const areaPath = computed(() => {
-  const first = points.value[0]
-  const last = points.value[points.value.length - 1]
-  if (!first || !last) return ''
-  return (
-    `M ${first.x.toFixed(2)} ${baseline.value} ` +
-    points.value
-      .map((point) => `L ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
-      .join(' ') +
-    ` L ${last.x.toFixed(2)} ${baseline.value} Z`
-  )
-})
-
-const yTicks = computed(() =>
-  [0, 0.5, 1].map((ratio) => ({
-    y: baseline.value - plotHeight.value * ratio,
-    label: (yMax.value * ratio).toFixed(2)
-  }))
-)
-
-const xTicks = computed(() =>
-  [0, 4, 8, 12, 16, 20, 23].map((hour) => ({
-    hour,
-    x: xAt(hour),
-    label: `${hour}时`
-  }))
-)
-
-const peakPoint = computed(() => points.value[peakHour.value])
 const periodLabel = computed(() => formatPeriodCn(props.period))
 
+function formatProfileTooltip(params: unknown): string {
+  const items = Array.isArray(params) ? params : [params]
+  const index = (items[0] as { dataIndex?: number } | undefined)?.dataIndex ?? 0
+  const value = values.value[index] ?? 0
+  return `
+    <div class="tooltip-date">${periodLabel.value} · ${index}:00</div>
+    <div class="tooltip-row">
+      <span class="tt-dot" style="--tt-color:#0a84ff"></span>
+      <span>每小时平均功率</span>
+      <strong>${value.toFixed(3)} kW</strong>
+    </div>
+  `
+}
+
+const chartOption = computed<EChartsOption>(() => ({
+  animationDuration: 700,
+  animationEasing: 'cubicOut',
+  grid: { left: 46, right: 16, top: 30, bottom: 30 },
+  tooltip: {
+    trigger: 'axis',
+    confine: true,
+    backgroundColor: 'rgba(33, 43, 57, 0.92)',
+    borderWidth: 0,
+    padding: [9, 10],
+    textStyle: { color: '#fff', fontSize: 12 },
+    extraCssText:
+      'border-radius:10px;box-shadow:0 12px 30px rgba(26,39,61,.22);backdrop-filter:blur(20px);',
+    axisPointer: {
+      type: 'line',
+      lineStyle: {
+        color: 'rgba(62, 89, 128, 0.28)',
+        width: 1,
+        type: [2, 3] as [number, number]
+      },
+      label: { show: false }
+    },
+    formatter: formatProfileTooltip
+  },
+  xAxis: {
+    type: 'category',
+    data: hours.value,
+    boundaryGap: false,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: {
+      color: '#979fad',
+      fontSize: 11.5,
+      interval: (index: number) => index === 23 || index % 4 === 0,
+      formatter: (value: string) => `${value}时`
+    }
+  },
+  yAxis: {
+    type: 'value',
+    min: 0,
+    max: yMax.value,
+    splitNumber: 2,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: {
+      color: '#979fad',
+      fontSize: 11.5,
+      formatter: (value: number) => value.toFixed(2)
+    },
+    splitLine: {
+      lineStyle: {
+        color: 'rgba(65, 85, 112, 0.085)',
+        type: [2, 5] as [number, number]
+      }
+    }
+  },
+  series: [
+    {
+      name: '每小时平均功率',
+      type: 'line',
+      data: values.value,
+      showSymbol: true,
+      symbol: 'circle',
+      symbolSize: 4.4,
+      lineStyle: {
+        color: '#0a84ff',
+        width: 2.1,
+        shadowBlur: 8,
+        shadowColor: 'rgba(10, 132, 255, 0.16)'
+      },
+      itemStyle: {
+        color: '#fff',
+        borderColor: '#0a84ff',
+        borderWidth: 1.5
+      },
+      emphasis: {
+        scale: 1.2,
+        lineStyle: { width: 2.4 }
+      },
+      areaStyle: {
+        color: {
+          type: 'linear',
+          x: 0,
+          y: 0,
+          x2: 0,
+          y2: 1,
+          colorStops: [
+            { offset: 0, color: 'rgba(10, 132, 255, 0.20)' },
+            { offset: 1, color: 'rgba(10, 132, 255, 0)' }
+          ]
+        }
+      },
+      markPoint: {
+        silent: true,
+        symbol: 'circle',
+        symbolSize: 8,
+        itemStyle: {
+          color: '#0a84ff',
+          borderColor: '#fff',
+          borderWidth: 2
+        },
+        label: {
+          show: true,
+          formatter: '峰值',
+          position: 'top' as const,
+          distance: 7,
+          color: '#5c83b3',
+          fontSize: 11,
+          fontWeight: 600
+        },
+        data: [
+          {
+            name: '峰值',
+            coord: [peakHour.value, peakValue.value] as [number, number]
+          }
+        ]
+      }
+    }
+  ]
+}))
+
+function updateChart(): void {
+  if (!chartInstance) return
+  chartInstance.setOption(chartOption.value, { notMerge: true })
+}
+
 onMounted(() => {
-  if (!stage.value) return
-  resizeObserver = new ResizeObserver((entries) => {
-    const rect = entries[0]?.contentRect
-    if (!rect) return
-    chartWidth.value = Math.max(320, Math.round(rect.width))
-  })
-  resizeObserver.observe(stage.value)
+  if (!chartEl.value) return
+  chartInstance = echarts.init(chartEl.value)
+  updateChart()
+  resizeObserver = new ResizeObserver(() => chartInstance?.resize())
+  resizeObserver.observe(chartEl.value)
 })
 
-onBeforeUnmount(() => resizeObserver?.disconnect())
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  chartInstance?.dispose()
+  chartInstance = null
+})
+
+watch(chartOption, updateChart)
 </script>
 
 <template>
@@ -134,72 +213,14 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
       </span>
     </header>
 
-    <div ref="stage" class="profile-stage">
-      <svg
-        class="profile-svg"
-        :viewBox="`0 0 ${width} ${height}`"
-        :width="width"
-        :height="height"
+    <div class="profile-stage">
+      <div
+        ref="chartEl"
+        class="echart-canvas profile-chart"
         role="img"
         :aria-label="`${periodLabel} 典型日 24 小时用电功率折线图`"
-      >
-        <defs>
-          <linearGradient id="profileArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#0a84ff" stop-opacity="0.2" />
-            <stop offset="100%" stop-color="#0a84ff" stop-opacity="0" />
-          </linearGradient>
-        </defs>
-
-        <g v-for="tick in yTicks" :key="'y-' + tick.label">
-          <line
-            class="grid-line"
-            :x1="PAD.left"
-            :x2="width - PAD.right"
-            :y1="tick.y"
-            :y2="tick.y"
-          />
-          <text
-            class="axis-label"
-            :x="PAD.left - 9"
-            :y="tick.y + 4"
-            text-anchor="end"
-          >{{ tick.label }}</text>
-        </g>
-
-        <text class="axis-unit" :x="PAD.left" y="13">KW · 每小时平均</text>
-
-        <path class="profile-area" :d="areaPath" fill="url(#profileArea)" />
-        <path class="profile-line" :d="linePath" />
-
-        <g v-for="point in points" :key="'pt-' + point.hour">
-          <circle
-            class="profile-dot"
-            :class="{ peak: point.hour === peakHour }"
-            :cx="point.x"
-            :cy="point.y"
-            :r="point.hour === peakHour ? 3.6 : 2.2"
-          >
-            <title>{{ point.hour }}:00 · {{ point.value.toFixed(3) }} kW</title>
-          </circle>
-        </g>
-
-        <text
-          v-if="peakPoint"
-          class="profile-peak-label"
-          :x="peakPoint.x"
-          :y="Math.max(12, peakPoint.y - 10)"
-          text-anchor="middle"
-        >峰值</text>
-
-        <g v-for="tick in xTicks" :key="'x-' + tick.hour">
-          <text
-            class="axis-label"
-            :x="tick.x"
-            :y="height - 9"
-            text-anchor="middle"
-          >{{ tick.label }}</text>
-        </g>
-      </svg>
+      ></div>
+      <span class="chart-axis-unit profile-axis-unit">KW · 每小时平均</span>
 
       <div v-if="props.loading" class="chart-loading">
         <span class="spinner" aria-label="正在载入曲线"></span>

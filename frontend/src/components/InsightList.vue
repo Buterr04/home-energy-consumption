@@ -12,13 +12,7 @@ const state = store.state
 const insights = computed(() => {
   const mix = applianceMix(state.breakdown).items
   const top = mix.slice(0, 2)
-  const chart = buildChart(
-    state.seriesData,
-    state.averageData,
-    store.granularity(),
-    null,
-    0
-  )
+  const chart = buildChart(state.seriesData, state.averageData, store.granularity())
   const allAvg = state.households.length
     ? state.households.reduce((sum, home) => sum + (home.avg_daily_kwh || 0), 0) /
       state.households.length
