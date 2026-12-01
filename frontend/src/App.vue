@@ -14,7 +14,10 @@ const router = useRouter()
 
 const currentLabel = computed(() => String(route.meta.label || '能源总览'))
 const showRangeControls = computed(
-  () => route.path === '/overview' || route.path === '/analysis'
+  () =>
+    route.path === '/overview' ||
+    route.path === '/analysis' ||
+    route.path === '/reports'
 )
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -41,7 +44,7 @@ const headerSubtitle = computed(() => {
     return `${userName.value}，正在查看 ${state.selectedIds.length} 户家庭。数据截至 ${store.activeEndDate()}，缺失周期会保留为空档。`
   }
   if (route.path === '/analysis') {
-    return '按日或按月聚合，最多同时对比 5 户家庭，并可按电器类型排除读数。'
+    return '按日、月或年聚合，最多同时对比 5 户家庭，并可按电器类型排除读数。'
   }
   if (route.path === '/predict') {
     return '模型用该家庭的历史月度记录与 Loughborough 月平均温度，预测未来 3 个月的日均与月总用电。'

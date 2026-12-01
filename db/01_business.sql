@@ -109,12 +109,19 @@ CREATE TABLE household_profiles (
 -- ---------------------------------------------------------------------------
 
 CREATE VIEW daily_household_consumption AS
-SELECT household_id,
-       reading_date,
-       SUM(energy_kwh) AS total_kwh,
-       COUNT(*)        AS reading_count
-FROM energy_readings
-GROUP BY household_id, reading_date;
+-- The whole-home 'Aggregate' reading is authoritative: summing it together
+-- with the individual appliances of the same day would count them twice.
+-- A day without an aggregate row falls back to the sum of its components.
+SELECT r.household_id AS household_id,
+       r.reading_date AS reading_date,
+       CASE WHEN SUM(CASE WHEN lower(a.name) = 'aggregate' THEN 1 ELSE 0 END) > 0
+            THEN SUM(CASE WHEN lower(a.name) = 'aggregate' THEN r.energy_kwh ELSE 0 END)
+            ELSE SUM(r.energy_kwh)
+       END            AS total_kwh,
+       COUNT(*)       AS reading_count
+FROM energy_readings r
+JOIN appliances a ON a.id = r.appliance_id
+GROUP BY r.household_id, r.reading_date;
 
 CREATE VIEW user_accessible_households AS
 SELECT h.owner_user_id AS user_id,

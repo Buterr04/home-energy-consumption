@@ -45,7 +45,11 @@ const chartWindowLabel = computed(() => {
 })
 
 const chartSubtitle = computed(() =>
-  store.granularity() === 'month' ? '按月汇总用电量' : '每日总用电量'
+  store.granularity() === 'year'
+    ? '按年汇总用电量'
+    : store.granularity() === 'month'
+      ? '按月汇总用电量'
+      : '每日总用电量'
 )
 
 function escapeHtml(value: string): string {
@@ -84,7 +88,7 @@ function formatTrendTooltip(params: unknown): string {
     ? `
       <div class="tooltip-row average">
         <span class="tt-dot"></span>
-        <span>可访问家庭平均</span>
+        <span>全部家庭平均</span>
         <strong>${formatKwh(data.avgValues[index])}</strong>
       </div>
     `
@@ -144,7 +148,7 @@ const chartOption = computed<EChartsOption>(() => {
   const averageSeries = state.showAverage
     ? [
         {
-          name: '可访问家庭平均',
+          name: '全部家庭平均',
           type: 'line' as const,
           data: data.avgValues,
           connectNulls: true,
@@ -369,7 +373,7 @@ watch(chartOption, updateChart)
       </span>
       <span v-if="state.showAverage" class="legend-item">
         <span class="legend-line"></span>
-        可访问家庭平均
+        全部家庭平均
       </span>
     </div>
 

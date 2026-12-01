@@ -30,8 +30,8 @@ import {
   periodYear
 } from '../utils/format'
 
-export type RangeMode = '7d' | '30d' | '12m'
-export type FilterMode = 'all' | 'exclude-ac' | 'exclude-heater' | 'exclude-fridge'
+export type RangeMode = '7d' | '30d' | '12m' | '5y'
+export type FilterMode = 'all' | 'exclude-fridge' | 'exclude-heater' | 'exclude-other'
 export type AuthStatus = 'connecting' | 'authenticated' | 'anonymous' | 'offline'
 
 export interface RangeParams {
@@ -89,14 +89,15 @@ interface EnergyState {
 export const RANGE_OPTIONS: RangeOption[] = [
   { id: '7d', label: '7 天' },
   { id: '30d', label: '30 天' },
-  { id: '12m', label: '12 个月' }
+  { id: '12m', label: '12 个月' },
+  { id: '5y', label: '按年' }
 ]
 
 export const FILTER_OPTIONS: Array<{ id: FilterMode; label: string }> = [
   { id: 'all', label: '全部电器' },
-  { id: 'exclude-ac', label: '排除空调' },
+  { id: 'exclude-fridge', label: '排除冰箱' },
   { id: 'exclude-heater', label: '排除热水器' },
-  { id: 'exclude-fridge', label: '排除冰箱' }
+  { id: 'exclude-other', label: '排除其他' }
 ]
 
 const EMPTY_MODEL: ModelInfo = {
@@ -159,7 +160,9 @@ function activeEndDate(): string {
 }
 
 function granularity(): Granularity {
-  return energy.rangeMode === '12m' ? 'month' : 'day'
+  if (energy.rangeMode === '12m') return 'month'
+  if (energy.rangeMode === '5y') return 'year'
+  return 'day'
 }
 
 function filterLabel(): string {
@@ -167,9 +170,9 @@ function filterLabel(): string {
 }
 
 function excludedApplianceId(): number | null {
-  if (energy.filterMode === 'exclude-ac') return 6
-  if (energy.filterMode === 'exclude-heater') return 4
-  if (energy.filterMode === 'exclude-fridge') return 1
+  if (energy.filterMode === 'exclude-fridge') return 4
+  if (energy.filterMode === 'exclude-heater') return 5
+  if (energy.filterMode === 'exclude-other') return 6
   return null
 }
 
@@ -184,13 +187,15 @@ function rangeParams(): RangeParams {
     const date = new Date(`${end}T00:00:00Z`)
     date.setUTCDate(date.getUTCDate() - 29)
     start = isoDate(date)
-  } else {
+  } else if (energy.rangeMode === '12m') {
     const endYear = Number(periodYear(end))
     const endMonth = Number(end.slice(5, 7))
     const startIndex = endYear * 12 + endMonth - 12
     const startYear = Math.floor(startIndex / 12)
     const startMonth = (startIndex % 12) + 1
     start = `${startYear}-${String(startMonth).padStart(2, '0')}-01`
+  } else {
+    start = `${Number(periodYear(end)) - 4}-01-01`
   }
   return {
     start,
@@ -289,7 +294,7 @@ async function loadLiveData(): Promise<void> {
     const seriesParams = buildQueryParams()
     const averageParams = new URLSearchParams(seriesParams)
     averageParams.delete('household_ids')
-    averageParams.set('scope', 'accessible')
+    averageParams.set('scope', 'all')
     const breakdownParams = new URLSearchParams()
     energy.selectedIds.forEach((id) =>
       breakdownParams.append('household_ids', String(id))
@@ -629,7 +634,7 @@ async function runPrediction(): Promise<void> {
   }
 }
 
-async function exportReport(): Promise<void> {
+async function exportReport(granularity: 'month' | 'year' = 'month'): Promise<void> {
   if (!energy.connected) {
     notify('请先登录。', 'warn')
     return
@@ -638,7 +643,7 @@ async function exportReport(): Promise<void> {
     const range = rangeParams()
     const params = new URLSearchParams()
     energy.selectedIds.forEach((id) => params.append('household_ids', String(id)))
-    params.set('granularity', 'month')
+    params.set('granularity', granularity)
     params.set('start_date', range.start)
     params.set('end_date', range.end)
     params.set('format', 'csv')

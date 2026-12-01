@@ -38,7 +38,10 @@ const metrics = computed<DashboardMetric[]>(() => {
     ? secondHalf.reduce((sum, value) => sum + value, 0) / secondHalf.length
     : 0
   const delta = firstAvg ? ((secondAvg - firstAvg) / firstAvg) * 100 : 0
-  const monthly = store.granularity() === 'month'
+  const unit = store.granularity()
+  const aggregated = unit === 'month' || unit === 'year'
+  const peakLabel = unit === 'year' ? '峰值年份' : unit === 'month' ? '峰值月份' : '区间峰值'
+  const peakTrend = unit === 'year' ? '年度汇总' : unit === 'month' ? '月度汇总' : '日均峰值'
   const allPoints = state.seriesData.flatMap((series) => series.points)
   const validPoints = allPoints.filter((point) => point.kwh !== null).length
   const coverage = allPoints.length ? (validPoints / allPoints.length) * 100 : 0
@@ -56,13 +59,13 @@ const metrics = computed<DashboardMetric[]>(() => {
       note: '家庭画像均值'
     },
     {
-      label: monthly ? '峰值月份' : '区间峰值',
-      value: peakValue.toFixed(monthly ? 0 : 2),
+      label: peakLabel,
+      value: peakValue.toFixed(aggregated ? 0 : 2),
       unit: 'kWh',
       icon: 'activity',
       color: '#ff9f0a',
       soft: '#fff5e6',
-      trend: monthly ? '月度汇总' : '日均峰值',
+      trend: peakTrend,
       tone: '',
       note: chart.value.peakPoint ? formatPeriodCn(chart.value.peakPoint.period) : '暂无数据'
     },
@@ -73,7 +76,7 @@ const metrics = computed<DashboardMetric[]>(() => {
       icon: 'thermometer',
       color: '#30a46c',
       soft: '#ebf9f1',
-      trend: state.rangeMode === '12m' ? '年度区间' : state.rangeMode === '7d' ? '近 7 天' : '近 30 天',
+      trend: state.rangeMode === '5y' ? '全部年度' : state.rangeMode === '12m' ? '年度区间' : state.rangeMode === '7d' ? '近 7 天' : '近 30 天',
       tone: '',
       note: '来自所选家庭画像'
     },

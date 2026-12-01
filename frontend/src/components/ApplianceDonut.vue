@@ -18,7 +18,7 @@ let chartInstance: ChartInstance | null = null
 let resizeObserver: ResizeObserver | null = null
 const caption = computed(() => {
   let period = ''
-  if (store.granularity() === 'month') {
+  if (store.granularity() === 'month' || store.granularity() === 'year') {
     const range = store.rangeParams()
     period = `${formatPeriodCn(range.start)} — ${formatPeriodCn(range.end)}`
   } else {

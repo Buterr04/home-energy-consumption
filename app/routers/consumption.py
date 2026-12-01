@@ -103,10 +103,12 @@ def consumption_average(
     include_ids = include_appliance_ids or []
     exclude_ids = exclude_appliance_ids or []
     _validate_appliance_filters(include_ids, exclude_ids)
-    if scope == "accessible":
-        ids = sorted(accessible_household_ids(db, user))
-    else:
+    if scope == "all":
+        # The average curve is anonymous: it covers every household of the data
+        # source, as the project subject requires, and exposes no identifier.
         ids = list(db.scalars(select(Household.id).order_by(Household.id)).all())
+    else:
+        ids = sorted(accessible_household_ids(db, user))
     start, end = resolve_date_range(db, start_date, end_date, granularity)
     items = average_data(
         db,

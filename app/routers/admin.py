@@ -106,6 +106,28 @@ def update_user(
     user = db.get(User, user_id)
     if user is None:
         raise APIError(404, "USER_NOT_FOUND", "The user does not exist.")
+    next_role = payload.role if payload.role is not None else user.role
+    next_active = (
+        payload.is_active
+        if payload.is_active is not None
+        else user.is_active
+    )
+    if user.role == "admin" and (next_role != "admin" or not next_active):
+        active_admins = int(
+            db.scalar(
+                select(func.count(User.id)).where(
+                    User.role == "admin",
+                    User.is_active.is_(True),
+                )
+            )
+            or 0
+        )
+        if active_admins <= 1:
+            raise APIError(
+                409,
+                "LAST_ADMIN_PROTECTED",
+                "The last active administrator cannot be disabled or demoted.",
+            )
     if payload.display_name is not None:
         user.display_name = payload.display_name
     if payload.role is not None:
@@ -142,6 +164,17 @@ def assign_households(
             "HOUSEHOLD_NOT_FOUND",
             f"Households do not exist: {missing}.",
         )
+    owned_before = set(
+        db.scalars(
+            select(Household.id).where(Household.owner_user_id == user.id)
+        ).all()
+    )
+    released = owned_before - set(ids)
+    if released:
+        for household in db.scalars(
+            select(Household).where(Household.id.in_(released))
+        ).all():
+            household.owner_user_id = None
     for household in db.scalars(
         select(Household).where(Household.id.in_(ids))
     ).all():
@@ -208,6 +241,7 @@ async def upload_csv(
             result = import_csv(
                 db, filename=filename, raw_content=raw_content, dry_run=True
             )
+            db.commit()
         except APIError:
             raise
         except Exception as exc:

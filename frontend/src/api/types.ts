@@ -229,7 +229,7 @@ export interface ImportResponse {
 }
 
 export interface RangeOption {
-  id: '7d' | '30d' | '12m'
+  id: '7d' | '30d' | '12m' | '5y'
   label: string
 }
 

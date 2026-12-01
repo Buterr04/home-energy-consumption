@@ -84,8 +84,144 @@ def test_consumption_series_and_validation(
     assert invalid_dates.json()["detail"]["code"] == "INVALID_DATE_RANGE"
 
 
+def test_aggregate_is_not_double_counted(
+    client: TestClient, admin_token: str
+) -> None:
+    from sqlalchemy import select
+
+    from app.database import SessionLocal
+    from app.models import Appliance, EnergyReading, Household
+
+    db = SessionLocal()
+    try:
+        identifiers = {
+            name: int(appliance_id)
+            for appliance_id, name in db.execute(
+                select(Appliance.id, Appliance.name)
+            ).all()
+        }
+        aggregate_id = identifiers["Aggregate"]
+        fridge_id = identifiers["Fridge"]
+        heater_id = identifiers["Heater"]
+
+        db.add(Household(id=98, display_name="Aggregate Regression"))
+        db.flush()
+        db.add_all(
+            [
+                EnergyReading(
+                    household_id=98,
+                    appliance_id=aggregate_id,
+                    reading_date="2024-01-01",
+                    reading_time="00:00",
+                    energy_kwh=10.0,
+                    outdoor_temp_c=8.0,
+                    season="Winter",
+                    household_size=3,
+                ),
+                EnergyReading(
+                    household_id=98,
+                    appliance_id=fridge_id,
+                    reading_date="2024-01-01",
+                    reading_time="00:00",
+                    energy_kwh=4.0,
+                    outdoor_temp_c=8.0,
+                    season="Winter",
+                    household_size=3,
+                ),
+                EnergyReading(
+                    household_id=98,
+                    appliance_id=heater_id,
+                    reading_date="2024-01-01",
+                    reading_time="00:00",
+                    energy_kwh=2.0,
+                    outdoor_temp_c=8.0,
+                    season="Winter",
+                    household_size=3,
+                ),
+                EnergyReading(
+                    household_id=98,
+                    appliance_id=aggregate_id,
+                    reading_date="2024-01-02",
+                    reading_time="00:00",
+                    energy_kwh=12.0,
+                    outdoor_temp_c=8.0,
+                    season="Winter",
+                    household_size=3,
+                ),
+                EnergyReading(
+                    household_id=98,
+                    appliance_id=fridge_id,
+                    reading_date="2024-01-02",
+                    reading_time="00:00",
+                    energy_kwh=5.0,
+                    outdoor_temp_c=8.0,
+                    season="Winter",
+                    household_size=3,
+                ),
+                EnergyReading(
+                    household_id=98,
+                    appliance_id=heater_id,
+                    reading_date="2024-01-02",
+                    reading_time="00:00",
+                    energy_kwh=3.0,
+                    outdoor_temp_c=8.0,
+                    season="Winter",
+                    household_size=3,
+                ),
+            ]
+        )
+        db.commit()
+
+        common = {
+            "household_ids": 98,
+            "granularity": "year",
+            "start_date": "2024-01-01",
+            "end_date": "2024-12-31",
+        }
+        headers = auth_headers(admin_token)
+        plain = client.get(
+            "/api/v1/consumption/series", params=common, headers=headers
+        )
+        assert plain.status_code == 200
+        assert plain.json()["items"][0]["kwh"] == 22.0
+
+        excluded = client.get(
+            "/api/v1/consumption/series",
+            params={**common, "exclude_appliance_ids": fridge_id},
+            headers=headers,
+        )
+        assert excluded.status_code == 200
+        assert excluded.json()["items"][0]["kwh"] == 13.0
+
+        included = client.get(
+            "/api/v1/consumption/series",
+            params={**common, "include_appliance_ids": fridge_id},
+            headers=headers,
+        )
+        assert included.status_code == 200
+        assert included.json()["items"][0]["kwh"] == 9.0
+
+        breakdown = client.get(
+            "/api/v1/consumption/breakdown",
+            params={
+                "household_id": 98,
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+            },
+            headers=headers,
+        )
+        assert breakdown.status_code == 200
+        assert breakdown.json()["total_kwh"] == 14.0
+    finally:
+        household = db.get(Household, 98)
+        if household is not None:
+            db.delete(household)
+            db.commit()
+        db.close()
+
+
 def test_average_breakdown_and_report(
-    client: TestClient, demo_token: str
+    client: TestClient, demo_token: str, admin_token: str
 ) -> None:
     average = client.get(
         "/api/v1/consumption/average",
@@ -93,8 +229,26 @@ def test_average_breakdown_and_report(
     )
     assert average.status_code == 200
     assert average.json()["items"]
-    # Default scope is "all", so every seeded household is expected (5 in fixtures).
+    # The average curve covers every household of the data source (5 in fixtures).
+    assert average.json()["scope"] == "all"
     assert average.json()["items"][0]["expected_households"] == 5
+
+    accessible_scope = client.get(
+        "/api/v1/consumption/average",
+        params={"scope": "accessible"},
+        headers=auth_headers(demo_token),
+    )
+    assert accessible_scope.status_code == 200
+    assert accessible_scope.json()["scope"] == "accessible"
+    assert accessible_scope.json()["items"][0]["expected_households"] == 2
+
+    admin_average = client.get(
+        "/api/v1/consumption/average",
+        params={"scope": "all"},
+        headers=auth_headers(admin_token),
+    )
+    assert admin_average.status_code == 200
+    assert admin_average.json()["items"][0]["expected_households"] == 5
     assert set(average.json()["meta"]) == {
         "unit",
         "excluded_appliance_ids",
@@ -430,4 +584,56 @@ def test_admin_csv_import_creates_new_data_source(
     assert dry.status_code == 200
     assert dry.json()["status"] == "dry_run"
     assert dry.json()["data_source"] is None
+
+
+def test_dry_run_is_recorded_in_import_history(
+    client: TestClient, admin_token: str
+) -> None:
+    csv_content = (
+        "Home ID,Appliance Type,Energy Consumption (kWh),Time,Date,"
+        "Outdoor Temperature (°C),Season,Household Size\n"
+        "79,Fridge,1.5,00:00,2024-03-01,6.0,Winter,3\n"
+    )
+    dry = client.post(
+        "/api/v1/admin/imports",
+        files={"file": ("history-dry.csv", csv_content, "text/csv")},
+        data={"dry_run": "true"},
+        headers=auth_headers(admin_token),
+    )
+    assert dry.status_code == 200
+    import_id = dry.json()["import_id"]
+    assert dry.json()["status"] == "dry_run"
+
+    history = client.get(
+        "/api/v1/admin/imports", headers=auth_headers(admin_token)
+    )
+    assert history.status_code == 200
+    entries = {item["import_id"]: item for item in history.json()["items"]}
+    assert entries[import_id]["status"] == "dry_run"
+
+    households = client.get(
+        "/api/v1/households", headers=auth_headers(admin_token)
+    )
+    assert households.status_code == 200
+    assert 79 not in [
+        item["household_id"] for item in households.json()["items"]
+    ]
+
+
+def test_last_active_admin_is_protected(
+    client: TestClient, admin_token: str
+) -> None:
+    response = client.patch(
+        "/api/v1/admin/users/1",
+        json={"is_active": False},
+        headers=auth_headers(admin_token),
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "LAST_ADMIN_PROTECTED"
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": "admin123"},
+    )
+    assert login.status_code == 200
 

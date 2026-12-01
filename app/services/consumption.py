@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Literal
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import case, delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from app.errors import APIError
@@ -51,16 +51,157 @@ def resolve_date_range(
     return start_date, end_date
 
 
-def _period_expression(granularity: Granularity):
+def _period_expression_for(column, granularity: Granularity):
     if granularity == "day":
-        return EnergyReading.reading_date
+        return column
     if granularity == "month":
-        return func.substr(EnergyReading.reading_date, 1, 7)
-    return func.substr(EnergyReading.reading_date, 1, 4)
+        return func.substr(column, 1, 7)
+    return func.substr(column, 1, 4)
+
+
+def _period_expression(granularity: Granularity):
+    return _period_expression_for(EnergyReading.reading_date, granularity)
 
 
 def _dedupe(values: list[int]) -> list[int]:
     return list(dict.fromkeys(values))
+
+
+def _household_period_totals(
+    db: Session,
+    household_ids: list[int],
+    start_date: date,
+    end_date: date,
+    granularity: Granularity,
+    include_appliance_ids: list[int] | None = None,
+    exclude_appliance_ids: list[int] | None = None,
+) -> list[dict]:
+    """Totals per household and period with one consistent rule.
+
+    The whole-home ``Aggregate`` row is authoritative when it exists. An
+    inclusion filter sums the selected components; an exclusion filter
+    subtracts the excluded components from the whole-home total. Sources
+    without an aggregate row fall back to the sum of their components.
+    """
+    ids = _dedupe(household_ids)
+    if not ids:
+        return []
+
+    include_ids = _dedupe(include_appliance_ids or [])
+    exclude_ids = _dedupe(exclude_appliance_ids or [])
+    if include_ids and exclude_ids:
+        raise APIError(
+            400,
+            "INVALID_APPLIANCE_FILTER",
+            "include_appliance_ids and exclude_appliance_ids cannot be combined.",
+        )
+
+    aggregate_ids = list(aggregate_appliance_ids(db)) or [-1]
+    is_aggregate = EnergyReading.appliance_id.in_(aggregate_ids)
+    is_component = ~is_aggregate
+    is_excluded = EnergyReading.appliance_id.in_(exclude_ids or [-1])
+    is_included = EnergyReading.appliance_id.in_(include_ids or [-1])
+
+    daily = (
+        select(
+            EnergyReading.household_id.label("household_id"),
+            EnergyReading.reading_date.label("reading_date"),
+            func.sum(
+                case((is_aggregate, EnergyReading.energy_kwh), else_=0.0)
+            ).label("aggregate_kwh"),
+            func.sum(case((is_aggregate, 1), else_=0)).label(
+                "aggregate_rows"
+            ),
+            func.sum(
+                case((is_component, EnergyReading.energy_kwh), else_=0.0)
+            ).label("component_kwh"),
+            func.sum(case((is_component, 1), else_=0)).label(
+                "component_rows"
+            ),
+            func.sum(
+                case((is_excluded, EnergyReading.energy_kwh), else_=0.0)
+            ).label("excluded_kwh"),
+            func.sum(case((is_excluded, 1), else_=0)).label(
+                "excluded_rows"
+            ),
+            func.sum(
+                case((is_included, EnergyReading.energy_kwh), else_=0.0)
+            ).label("included_kwh"),
+            func.sum(case((is_included, 1), else_=0)).label(
+                "included_rows"
+            ),
+        )
+        .where(
+            EnergyReading.household_id.in_(ids),
+            EnergyReading.reading_date >= start_date.isoformat(),
+            EnergyReading.reading_date <= end_date.isoformat(),
+        )
+        .group_by(EnergyReading.household_id, EnergyReading.reading_date)
+        .subquery()
+    )
+
+    if include_ids:
+        base_kwh = daily.c.included_kwh
+        base_count = daily.c.included_rows
+    elif exclude_ids:
+        aggregate_filtered = (
+            daily.c.aggregate_kwh - daily.c.excluded_kwh
+        )
+        component_filtered = (
+            daily.c.component_kwh - daily.c.excluded_kwh
+        )
+        base_kwh = case(
+            (daily.c.aggregate_rows > 0, aggregate_filtered),
+            else_=component_filtered,
+        )
+        base_kwh = case((base_kwh < 0, 0.0), else_=base_kwh)
+        aggregate_count = daily.c.aggregate_rows
+        component_count = (
+            daily.c.component_rows - daily.c.excluded_rows
+        )
+        base_count = case(
+            (daily.c.aggregate_rows > 0, aggregate_count),
+            else_=component_count,
+        )
+        base_count = case((base_count < 0, 0), else_=base_count)
+    else:
+        base_kwh = case(
+            (daily.c.aggregate_rows > 0, daily.c.aggregate_kwh),
+            else_=daily.c.component_kwh,
+        )
+        base_count = case(
+            (daily.c.aggregate_rows > 0, daily.c.aggregate_rows),
+            else_=daily.c.component_rows,
+        )
+
+    daily_totals = select(
+        daily.c.household_id.label("household_id"),
+        daily.c.reading_date.label("reading_date"),
+        base_kwh.label("kwh"),
+        base_count.label("reading_count"),
+    ).subquery()
+    period_expr = _period_expression_for(
+        daily_totals.c.reading_date, granularity
+    )
+    rows = db.execute(
+        select(
+            daily_totals.c.household_id.label("household_id"),
+            period_expr.label("period"),
+            func.sum(daily_totals.c.kwh).label("kwh"),
+            func.sum(daily_totals.c.reading_count).label("reading_count"),
+        )
+        .group_by(daily_totals.c.household_id, period_expr)
+        .order_by(period_expr, daily_totals.c.household_id)
+    ).all()
+    return [
+        {
+            "household_id": int(row.household_id),
+            "period": str(row.period),
+            "kwh": float(row.kwh or 0),
+            "reading_count": int(row.reading_count or 0),
+        }
+        for row in rows
+    ]
 
 
 def series_data(
@@ -76,30 +217,15 @@ def series_data(
     if not ids:
         return []
 
-    period_expr = _period_expression(granularity)
-    stmt = (
-        select(
-            EnergyReading.household_id.label("household_id"),
-            period_expr.label("period"),
-            func.sum(EnergyReading.energy_kwh).label("kwh"),
-            func.count(EnergyReading.id).label("reading_count"),
-        )
-        .where(
-            EnergyReading.household_id.in_(ids),
-            EnergyReading.reading_date >= start_date.isoformat(),
-            EnergyReading.reading_date <= end_date.isoformat(),
-        )
-        .group_by(EnergyReading.household_id, period_expr)
-        .order_by(period_expr, EnergyReading.household_id)
+    totals = _household_period_totals(
+        db,
+        ids,
+        start_date,
+        end_date,
+        granularity,
+        include_appliance_ids,
+        exclude_appliance_ids,
     )
-    if include_appliance_ids:
-        stmt = stmt.where(
-            EnergyReading.appliance_id.in_(_dedupe(include_appliance_ids))
-        )
-    elif exclude_appliance_ids:
-        stmt = stmt.where(
-            EnergyReading.appliance_id.not_in(_dedupe(exclude_appliance_ids))
-        )
 
     names = dict(
         db.execute(
@@ -110,18 +236,17 @@ def series_data(
     )
     color_index = {household_id: index for index, household_id in enumerate(ids)}
 
-    rows = db.execute(stmt).all()
     return [
         {
-            "household_id": row.household_id,
-            "display_name": names.get(row.household_id)
-            or f"Home {row.household_id}",
-            "period": str(row.period),
-            "kwh": round(float(row.kwh or 0), 3),
-            "reading_count": int(row.reading_count),
-            "color_index": color_index.get(row.household_id, 0),
+            "household_id": row["household_id"],
+            "display_name": names.get(row["household_id"])
+            or f"Home {row['household_id']}",
+            "period": row["period"],
+            "kwh": round(row["kwh"], 3),
+            "reading_count": row["reading_count"],
+            "color_index": color_index.get(row["household_id"], 0),
         }
-        for row in rows
+        for row in totals
     ]
 
 
@@ -135,80 +260,30 @@ def average_data(
     exclude_appliance_ids: list[int] | None = None,
 ) -> list[dict]:
     ids = _dedupe(household_ids)
-    period_expr = _period_expression(granularity)
-    expected = len(ids)
     if not ids:
         return []
 
-    home_daily = (
-        select(
-            EnergyReading.household_id.label("household_id"),
-            period_expr.label("period"),
-            func.sum(EnergyReading.energy_kwh).label("kwh"),
-        )
-        .where(
-            EnergyReading.household_id.in_(ids),
-            EnergyReading.reading_date >= start_date.isoformat(),
-            EnergyReading.reading_date <= end_date.isoformat(),
-        )
-        .group_by(EnergyReading.household_id, period_expr)
-        .subquery()
+    totals = _household_period_totals(
+        db,
+        ids,
+        start_date,
+        end_date,
+        granularity,
+        include_appliance_ids,
+        exclude_appliance_ids,
     )
-    if include_appliance_ids:
-        home_daily = (
-            select(
-                EnergyReading.household_id.label("household_id"),
-                period_expr.label("period"),
-                func.sum(EnergyReading.energy_kwh).label("kwh"),
-            )
-            .where(
-                EnergyReading.household_id.in_(ids),
-                EnergyReading.reading_date >= start_date.isoformat(),
-                EnergyReading.reading_date <= end_date.isoformat(),
-                EnergyReading.appliance_id.in_(
-                    _dedupe(include_appliance_ids)
-                ),
-            )
-            .group_by(EnergyReading.household_id, period_expr)
-            .subquery()
-        )
-    elif exclude_appliance_ids:
-        home_daily = (
-            select(
-                EnergyReading.household_id.label("household_id"),
-                period_expr.label("period"),
-                func.sum(EnergyReading.energy_kwh).label("kwh"),
-            )
-            .where(
-                EnergyReading.household_id.in_(ids),
-                EnergyReading.reading_date >= start_date.isoformat(),
-                EnergyReading.reading_date <= end_date.isoformat(),
-                EnergyReading.appliance_id.not_in(
-                    _dedupe(exclude_appliance_ids)
-                ),
-            )
-            .group_by(EnergyReading.household_id, period_expr)
-            .subquery()
-        )
+    by_period: dict[str, list[float]] = {}
+    for row in totals:
+        by_period.setdefault(row["period"], []).append(row["kwh"])
 
-    aggregate = (
-        select(
-            home_daily.c.period.label("period"),
-            func.avg(home_daily.c.kwh).label("avg_kwh"),
-            func.count(home_daily.c.household_id).label("household_count"),
-        )
-        .group_by(home_daily.c.period)
-        .order_by(home_daily.c.period)
-    )
-    rows = db.execute(aggregate).all()
     return [
         {
-            "period": str(row.period),
-            "avg_kwh": round(float(row.avg_kwh or 0), 3),
-            "household_count": int(row.household_count),
-            "expected_households": expected,
+            "period": period,
+            "avg_kwh": round(sum(values) / len(values), 3),
+            "household_count": len(values),
+            "expected_households": len(ids),
         }
-        for row in rows
+        for period, values in by_period.items()
     ]
 
 
@@ -375,58 +450,113 @@ def _household_stats(
     if not ids:
         return {}
 
-    stats = db.execute(
+    reading_counts = dict(
+        db.execute(
+            select(
+                EnergyReading.household_id,
+                func.count(EnergyReading.id),
+            )
+            .where(EnergyReading.household_id.in_(ids))
+            .group_by(EnergyReading.household_id)
+        ).all()
+    )
+    bounds = {
+        int(row.household_id): row
+        for row in db.execute(
+            select(
+                EnergyReading.household_id.label("household_id"),
+                func.min(EnergyReading.reading_date).label("first_date"),
+                func.max(EnergyReading.reading_date).label("last_date"),
+            )
+            .where(EnergyReading.household_id.in_(ids))
+            .group_by(EnergyReading.household_id)
+        ).all()
+    }
+    dated = [
+        row
+        for row in bounds.values()
+        if row.first_date is not None and row.last_date is not None
+    ]
+    daily_totals: list[dict] = []
+    if dated:
+        start_date = date.fromisoformat(
+            min(str(row.first_date) for row in dated)
+        )
+        end_date = date.fromisoformat(
+            max(str(row.last_date) for row in dated)
+        )
+        daily_totals = _household_period_totals(
+            db, ids, start_date, end_date, "day"
+        )
+
+    total_kwh: dict[int, float] = defaultdict(float)
+    day_counts: dict[int, int] = defaultdict(int)
+    for row in daily_totals:
+        household_id = int(row["household_id"])
+        total_kwh[household_id] += float(row["kwh"])
+        day_counts[household_id] += 1
+
+    daily_environment = (
         select(
             EnergyReading.household_id.label("household_id"),
-            func.count(EnergyReading.id).label("reading_count"),
-            func.count(func.distinct(EnergyReading.reading_date)).label(
-                "day_count"
-            ),
-            func.sum(EnergyReading.energy_kwh).label("total_kwh"),
-            func.avg(EnergyReading.outdoor_temp_c).label("avg_temp_c"),
-            func.min(EnergyReading.reading_date).label("first_date"),
-            func.max(EnergyReading.reading_date).label("last_date"),
+            EnergyReading.reading_date.label("reading_date"),
+            func.max(EnergyReading.outdoor_temp_c).label("outdoor_temp_c"),
+            func.max(EnergyReading.household_size).label("household_size"),
         )
         .where(EnergyReading.household_id.in_(ids))
-        .group_by(EnergyReading.household_id)
-    ).all()
-    raw = {int(row.household_id): row for row in stats}
+        .group_by(EnergyReading.household_id, EnergyReading.reading_date)
+        .subquery()
+    )
+    avg_temps = dict(
+        db.execute(
+            select(
+                daily_environment.c.household_id,
+                func.avg(daily_environment.c.outdoor_temp_c),
+            ).group_by(daily_environment.c.household_id)
+        ).all()
+    )
 
     sizes: dict[int, list[int]] = defaultdict(list)
     for household_id, size in db.execute(
-        select(EnergyReading.household_id, EnergyReading.household_size)
-        .where(EnergyReading.household_id.in_(ids))
-        .order_by(EnergyReading.household_id, EnergyReading.household_size)
+        select(
+            daily_environment.c.household_id,
+            daily_environment.c.household_size,
+        ).order_by(
+            daily_environment.c.household_id,
+            daily_environment.c.household_size,
+        )
     ):
         sizes[int(household_id)].append(int(size))
 
     result: dict[int, dict] = {}
     for household_id in ids:
-        row = raw.get(household_id)
+        bound = bounds.get(household_id)
         size_values = sizes.get(household_id, [])
         size_median = float(median(size_values)) if size_values else None
         size_mode = Counter(size_values).most_common(1)[0][0] if size_values else None
+        day_count = day_counts.get(household_id, 0)
         avg_daily = (
-            float(row.total_kwh or 0) / int(row.day_count)
-            if row is not None and row.day_count
+            total_kwh.get(household_id, 0.0) / day_count
+            if day_count
             else None
         )
+        avg_temp = avg_temps.get(household_id)
         result[household_id] = {
             "size_median": round(size_median, 2) if size_median is not None else None,
             "size_mode": size_mode,
-            "avg_temp_c": round(float(row.avg_temp_c), 2)
-            if row is not None and row.avg_temp_c is not None
+            "avg_temp_c": round(float(avg_temp), 2)
+            if avg_temp is not None
             else None,
             "avg_daily_kwh": round(avg_daily, 3) if avg_daily is not None else None,
-            "reading_count": int(row.reading_count) if row is not None else 0,
+            "reading_count": int(reading_counts.get(household_id, 0)),
             "first_date": (
-                str(row.first_date)
-                if row is not None and row.first_date
+                str(bound.first_date)
+                if bound is not None and bound.first_date
                 else None
             ),
             "last_date": (
-                str(row.last_date)
-                if row is not None and row.last_date
+                str(bound.last_date)
+                if bound is not None and bound.last_date
                 else None
             ),
         }

@@ -32,7 +32,7 @@ const averagePeople = computed(() => {
   return sizes.reduce((sum, value) => sum + value, 0) / sizes.length
 })
 const mixCaption = computed(() => {
-  if (store.granularity() === 'month') {
+  if (store.granularity() === 'month' || store.granularity() === 'year') {
     const range = store.rangeParams()
     return `${formatPeriodCn(range.start)} — ${formatPeriodCn(range.end)}`
   }

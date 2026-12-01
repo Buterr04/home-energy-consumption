@@ -45,7 +45,12 @@ export function buildChart(
       avgValues: [],
       series: [],
       peakPoint: null,
-      axisUnit: granularity === 'month' ? 'KWH / MONTH' : 'KWH / DAY',
+      axisUnit:
+        granularity === 'year'
+          ? 'KWH / YEAR'
+          : granularity === 'month'
+            ? 'KWH / MONTH'
+            : 'KWH / DAY',
       yMin: 0,
       yMax: 1
     }
@@ -76,7 +81,10 @@ export function buildChart(
     .filter((value): value is number => value !== null && Number.isFinite(value))
   const rawMin = allValues.length ? Math.min(...allValues) : 0
   const rawMax = allValues.length ? Math.max(...allValues) : 1
-  const span = Math.max(rawMax - rawMin, granularity === 'month' ? 8 : 0.6)
+  const span = Math.max(
+    rawMax - rawMin,
+    granularity === 'year' ? 40 : granularity === 'month' ? 8 : 0.6
+  )
   const yMin = Number(Math.max(0, rawMin - span * 0.18).toFixed(1))
   const yMax = Number((rawMax + span * 0.22).toFixed(1))
 
@@ -114,7 +122,12 @@ export function buildChart(
     avgValues,
     series,
     peakPoint,
-    axisUnit: granularity === 'month' ? 'KWH / MONTH' : 'KWH / DAY',
+    axisUnit:
+      granularity === 'year'
+        ? 'KWH / YEAR'
+        : granularity === 'month'
+          ? 'KWH / MONTH'
+          : 'KWH / DAY',
     yMin,
     yMax
   }

@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useEnergyStore } from '../stores/energy'
 import { formatKwh, formatPeople, formatPeriodCn } from '../utils/format'
 
 const store = useEnergyStore()
 const state = store.state
+const reportGranularity = ref<'month' | 'year'>('month')
 
 const periodLabel = computed(() => {
   const range = store.rangeParams()
   return `${formatPeriodCn(range.start)} — ${formatPeriodCn(range.end)}`
 })
+
+function exportReport(): void {
+  void store.exportReport(reportGranularity.value)
+}
 
 const rows = computed(() => {
   const allAvg = state.households.length
@@ -43,7 +48,7 @@ const rows = computed(() => {
         <div class="report-head">
           <div>
             <h2>家庭用电汇总报告</h2>
-            <p>按当前所选家庭生成 CSV 月度汇总</p>
+            <p>按当前所选家庭生成 CSV 月度或年度汇总</p>
           </div>
           <span class="report-period">{{ periodLabel }}</span>
         </div>
@@ -97,10 +102,28 @@ const rows = computed(() => {
         </div>
 
         <div class="export-row">
+          <div class="segmented" role="group" aria-label="报表粒度">
+            <button
+              class="segment-button"
+              :class="{ active: reportGranularity === 'month' }"
+              type="button"
+              @click="reportGranularity = 'month'"
+            >
+              月度
+            </button>
+            <button
+              class="segment-button"
+              :class="{ active: reportGranularity === 'year' }"
+              type="button"
+              @click="reportGranularity = 'year'"
+            >
+              年度
+            </button>
+          </div>
           <span class="export-note">
             将当前所选家庭的汇总数据下载为 CSV 文件。
           </span>
-          <button class="export-button" type="button" @click="store.exportReport()">
+          <button class="export-button" type="button" @click="exportReport">
             <AppIcon name="download" :size="13" />
             导出 CSV
           </button>
