@@ -1794,6 +1794,13 @@ select {
   background: rgba(10, 132, 255, 0.08);
 }
 
+.filter-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  color: #8793a5;
+  background: transparent;
+}
+
 .filter-option .option-check {
   margin-left: auto;
   opacity: 0;

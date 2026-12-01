@@ -355,6 +355,8 @@ watch(chartOption, updateChart)
               :key="option.id"
               class="filter-option"
               :class="{ active: state.filterMode === option.id }"
+              :disabled="!store.filterAvailable(option.id)"
+              :title="store.filterAvailable(option.id) ? undefined : '当前数据源没有该电器'"
               type="button"
               @click.stop="selectFilter(option.id)"
             >

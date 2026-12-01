@@ -1,5 +1,6 @@
 import type {
   AdminUser,
+  Appliance,
   AverageResponse,
   BreakdownResponse,
   CreateUserPayload,
@@ -162,6 +163,11 @@ export const api = {
       remainingPages.forEach((page) => items.push(...page.items))
     }
     return items
+  },
+
+  async appliances(): Promise<Appliance[]> {
+    const payload = await request<{ items: Appliance[] }>('/appliances')
+    return payload.items
   },
 
   async adminUsers(page = 1, pageSize = 100): Promise<Page<AdminUser>> {
