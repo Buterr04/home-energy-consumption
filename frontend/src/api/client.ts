@@ -18,6 +18,7 @@ import type {
   SeriesResponse,
   UpdateUserPayload
 } from './types'
+import { t } from '../i18n'
 
 const DEFAULT_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1'
 const API_BASE_KEY = 'watthome.apiBase'
@@ -82,13 +83,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      '无法连接数据服务，请检查服务状态后重试。',
+      t('api.error.network'),
       'NETWORK_ERROR'
     )
   }
 
   if (!response.ok) {
-    let message = `请求失败（HTTP ${response.status}）`
+    let message = t('api.error.requestFailed', { status: response.status })
     let code = 'REQUEST_FAILED'
     try {
       const payload = (await response.json()) as {
@@ -291,7 +292,10 @@ export const api = {
       headers
     })
     if (!response.ok) {
-      throw new ApiError(response.status, `导出失败（HTTP ${response.status}）`)
+      throw new ApiError(
+        response.status,
+        t('api.error.exportFailed', { status: response.status })
+      )
     }
     return response.blob()
   }

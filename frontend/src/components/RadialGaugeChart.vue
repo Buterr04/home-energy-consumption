@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EChartsOption } from 'echarts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from '../i18n'
 import { echarts, type ChartInstance } from '../utils/echarts'
 
 const props = withDefaults(
@@ -15,7 +16,7 @@ const props = withDefaults(
   {
     thickness: 6,
     glow: false,
-    label: '百分比进度'
+    label: ''
   }
 )
 
@@ -94,6 +95,6 @@ watch(chartOption, updateChart)
     ref="chartEl"
     class="radial-gauge-chart"
     role="img"
-    :aria-label="`${props.label} ${Math.round(props.value)}%`"
+    :aria-label="`${props.label || t('chart.progressLabel')} ${Math.round(props.value)}%`"
   ></div>
 </template>

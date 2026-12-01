@@ -13,31 +13,31 @@ export const router = createRouter({
       path: '/overview',
       name: 'overview',
       component: OverviewView,
-      meta: { label: '能源总览', icon: 'layout' }
+      meta: { labelKey: 'nav.overview', icon: 'layout' }
     },
     {
       path: '/analysis',
       name: 'analysis',
       component: AnalysisView,
-      meta: { label: '用电分析', icon: 'chart' }
+      meta: { labelKey: 'nav.analysis', icon: 'chart' }
     },
     {
       path: '/predict',
       name: 'predict',
       component: PredictView,
-      meta: { label: '智能预测', icon: 'sparkles' }
+      meta: { labelKey: 'nav.predict', icon: 'sparkles' }
     },
     {
       path: '/reports',
       name: 'reports',
       component: ReportsView,
-      meta: { label: '报告中心', icon: 'file' }
+      meta: { labelKey: 'nav.reports', icon: 'file' }
     },
     {
       path: '/admin',
       name: 'admin',
       component: AdminView,
-      meta: { label: '管理控制台', icon: 'shield', admin: true }
+      meta: { labelKey: 'nav.admin', icon: 'shield', admin: true }
     },
     { path: '/:pathMatch(.*)*', redirect: '/overview' }
   ]

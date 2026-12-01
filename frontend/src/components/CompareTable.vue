@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { formatKwh, formatPeople, formatTemp } from '../utils/format'
 
@@ -44,12 +45,15 @@ const rows = computed(() => {
 
 const subtitle = computed(() => {
   const homes = store.selectedHouseholds()
-  if (!homes.length) return '尚未选择家庭'
+  if (!homes.length) return t('compare.subtitleEmpty')
   const temperatures = homes
     .map((home) => home.avg_temp_c)
     .filter((value): value is number => value != null)
   const span = temperatures.length ? Math.max(...temperatures) - Math.min(...temperatures) : 0
-  return `${state.selectedIds.length} 户家庭 · 最大平均温差 ${span.toFixed(1)}°C`
+  return t('compare.subtitle', {
+    count: state.selectedIds.length,
+    span: span.toFixed(1)
+  })
 })
 </script>
 
@@ -57,26 +61,26 @@ const subtitle = computed(() => {
   <section
     class="card compare-card"
     :class="{ 'analysis-compare': props.variant === 'analysis' }"
-    aria-label="家庭对比"
+    :aria-label="t('compare.aria')"
   >
     <div class="compare-header">
       <div>
-        <h2>{{ props.variant === 'analysis' ? '家庭明细' : '家庭对比' }}</h2>
-        <p>{{ props.variant === 'analysis' ? '按日均用电量降序排列，最多对比 5 户' : subtitle }}</p>
+        <h2>{{ props.variant === 'analysis' ? t('compare.titleAnalysis') : t('compare.titleOverview') }}</h2>
+        <p>{{ props.variant === 'analysis' ? t('compare.subtitleAnalysis') : subtitle }}</p>
       </div>
       <span class="micro-label">
-        {{ props.variant === 'analysis' ? `${state.selectedIds.length} SELECTED` : 'UP TO 5 HOMES' }}
+        {{ props.variant === 'analysis' ? `${state.selectedIds.length} SELECTED` : t('compare.microUpTo5') }}
       </span>
     </div>
     <div class="table-scroll">
       <table class="compare-table">
         <thead>
           <tr>
-            <th>家庭</th>
-            <th>人数</th>
-            <th>日均用电</th>
-            <th>均温</th>
-            <th>对比均值</th>
+            <th>{{ t('compare.home') }}</th>
+            <th>{{ t('compare.people') }}</th>
+            <th>{{ t('compare.dailyAverage') }}</th>
+            <th>{{ t('compare.avgTemp') }}</th>
+            <th>{{ t('compare.vsAverage') }}</th>
           </tr>
         </thead>
         <tbody>

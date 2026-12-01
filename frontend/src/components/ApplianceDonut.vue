@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EChartsOption } from 'echarts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { applianceMix } from '../utils/appliances'
 import {
@@ -22,9 +23,12 @@ const caption = computed(() => {
     const range = store.rangeParams()
     period = `${formatPeriodCn(range.start)} — ${formatPeriodCn(range.end)}`
   } else {
-    period = state.rangeMode === '7d' ? '近 7 天' : '近 30 天'
+    period = state.rangeMode === '7d' ? t('common.last7') : t('common.last30')
   }
-  return `${period} · ${state.selectedIds.length} 户合计`
+  return t('donut.caption', {
+    period,
+    count: state.selectedIds.length
+  })
 })
 
 interface DonutSlice {
@@ -55,7 +59,7 @@ const slices = computed<DonutSlice[]>(() => {
       percent: item.percent
     })),
     {
-      name: '其他',
+      name: t('appliance.otherGroup'),
       color: '#8e8e93',
       value: restKwh,
       percent: (restKwh / Math.max(mix.value.total, 0.001)) * 100
@@ -72,7 +76,7 @@ function formatDonutTooltip(params: unknown): string {
     <div class="tooltip-date">${item.name}</div>
     <div class="tooltip-row">
       <span class="tt-dot" style="--tt-color:${item.color}"></span>
-      <span>用电量</span>
+      <span>${t('donut.energy')}</span>
       <strong>${formatKwh(item.value)} kWh · ${item.percent.toFixed(1)}%</strong>
     </div>
   `
@@ -93,7 +97,7 @@ const chartOption = computed<EChartsOption>(() => ({
   },
   series: [
     {
-      name: '电器构成',
+      name: t('donut.series'),
       type: 'pie',
       silent: slices.value.length === 0,
       radius: ['64%', '97%'],
@@ -123,7 +127,7 @@ const chartOption = computed<EChartsOption>(() => ({
           }))
         : [
             {
-              name: '无分项',
+              name: t('donut.none'),
               value: 1,
               itemStyle: { color: 'rgba(142, 142, 147, 0.14)' }
             }
@@ -155,9 +159,9 @@ watch(chartOption, updateChart)
 </script>
 
 <template>
-  <section class="card mix-card" aria-label="电器用电构成">
+  <section class="card mix-card" :aria-label="t('donut.series')">
     <div class="compact-card-head">
-      <h2>电器构成</h2>
+      <h2>{{ t('donut.title') }}</h2>
       <span>{{ caption }}</span>
     </div>
     <div class="mix-body">
@@ -168,20 +172,17 @@ watch(chartOption, updateChart)
           ref="chartEl"
           class="echart-canvas donut-chart"
           role="img"
-          :aria-label="
-            '所选 ' +
-            state.selectedIds.length +
-            ' 户家庭的电器用电构成，共 ' +
-            formatCompact(mix.total) +
-            ' 千瓦时'
-          "
+          :aria-label="t('donut.aria', {
+            count: state.selectedIds.length,
+            total: formatCompact(mix.total)
+          })"
         ></div>
         <div class="donut-center">
           <template v-if="mix.legend.length">
             <strong>{{ formatCompact(mix.total) }}</strong>
             <span>kWh</span>
           </template>
-          <span v-else class="donut-empty">无分项</span>
+          <span v-else class="donut-empty">{{ t('donut.none') }}</span>
         </div>
       </div>
       <div class="mix-legend">
@@ -191,7 +192,7 @@ watch(chartOption, updateChart)
           <span class="mix-percent">{{ item.percent }}%</span>
         </div>
         <p v-if="!mix.legend.length" class="mix-empty">
-          该数据源只记录整户总电量（Aggregate），没有分项电器读数。
+          {{ t('analysis.aggregateOnly') }}
         </p>
       </div>
     </div>

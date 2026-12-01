@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppIcon from './components/AppIcon.vue'
 import AppSidebar from './components/AppSidebar.vue'
+import LanguageSwitch from './components/LanguageSwitch.vue'
 import LoginScreen from './components/LoginScreen.vue'
 import { RANGE_OPTIONS, useEnergyStore } from './stores/energy'
+import { t } from './i18n'
 import { formatPeriodCn } from './utils/format'
 
 const store = useEnergyStore()
 const state = store.state
 const route = useRoute()
 const router = useRouter()
+const contentScroll = ref<HTMLElement | null>(null)
 
-const currentLabel = computed(() => String(route.meta.label || '能源总览'))
+const currentLabel = computed(() => t(String(route.meta.labelKey || 'nav.overview')))
 const showRangeControls = computed(
   () =>
     route.path === '/overview' ||
@@ -21,41 +24,54 @@ const showRangeControls = computed(
 )
 const greeting = computed(() => {
   const hour = new Date().getHours()
-  if (hour < 6) return '夜深了'
-  if (hour < 12) return '早上好'
-  if (hour < 18) return '下午好'
-  return '晚上好'
+  if (hour < 6) return t('greeting.late')
+  if (hour < 12) return t('greeting.morning')
+  if (hour < 18) return t('greeting.afternoon')
+  return t('greeting.evening')
 })
 const userName = computed(
-  () => state.user?.display_name || state.user?.username || '当前用户'
+  () => state.user?.display_name || state.user?.username || t('header.currentUser')
 )
 const pageTitle = computed(() => {
-  const titles: Record<string, string> = {
-    '/overview': `${greeting.value}，今天用能如何？`,
-    '/analysis': '把每一度电看得更清楚',
-    '/predict': '选定家庭，预测最后一条读数之后的三个月',
-    '/reports': '把洞察整理成可分享的汇总',
-    '/admin': '管理系统用户、家庭归属与数据导入'
+  const keys: Record<string, string> = {
+    '/overview': 'header.title.overview',
+    '/analysis': 'header.title.analysis',
+    '/predict': 'header.title.predict',
+    '/reports': 'header.title.reports',
+    '/admin': 'header.title.admin'
   }
-  return titles[route.path] || '家庭能源分析'
+  const key = keys[route.path]
+  return key ? t(key, { greeting: greeting.value }) : t('header.title.fallback')
 })
 const headerSubtitle = computed(() => {
   if (route.path === '/overview') {
-    return `${userName.value}，正在查看 ${state.selectedIds.length} 户家庭。数据截至 ${store.activeEndDate()}，缺失周期会保留为空档。`
+    return t('header.subtitle.overview', {
+      name: userName.value,
+      count: state.selectedIds.length,
+      date: formatPeriodCn(store.activeEndDate())
+    })
   }
   if (route.path === '/analysis') {
-    return '按日、月或年聚合，最多同时对比 5 户家庭，并可按电器类型排除读数。'
+    return t('header.subtitle.analysis')
   }
   if (route.path === '/predict') {
-    return '模型用该家庭的历史月度记录与 Loughborough 月平均温度，预测未来 3 个月的日均与月总用电。'
+    return t('header.subtitle.predict')
   }
   if (route.path === '/admin') {
-    return '管理员可管理全部家庭、创建或停用用户、调整家庭归属并上传 CSV 数据。'
+    return t('header.subtitle.admin')
   }
-  return '选择家庭后可导出月度或年度 CSV，普通用户只会看到自己有权访问的数据。'
+  return t('header.subtitle.reports')
 })
 const rangeHint = computed(() => formatPeriodCn(store.activeEndDate()))
 const isAdmin = computed(() => state.user?.role === 'admin')
+
+watch(
+  () => route.fullPath,
+  async () => {
+    await nextTick()
+    contentScroll.value?.scrollTo({ top: 0 })
+  }
+)
 
 function goPredict(): void {
   void router.push('/predict')
@@ -73,17 +89,20 @@ function goPredict(): void {
     <section
       v-else
       class="ipad-shell"
-      aria-label="WattHome 家庭能源分析"
+      :aria-label="t('app.title')"
     >
       <AppSidebar />
 
       <section class="content">
         <header class="content-header">
           <div class="header-copy">
-            <div class="breadcrumb">
-              <span>WattHome</span>
-              <span>/</span>
-              <b>{{ currentLabel }}</b>
+            <div class="header-line">
+              <div class="breadcrumb">
+                <span>WattHome</span>
+                <span>/</span>
+                <b>{{ currentLabel }}</b>
+              </div>
+              <LanguageSwitch class="header-language" />
             </div>
             <h1 class="header-title">{{ pageTitle }}</h1>
             <p class="header-subtitle">{{ headerSubtitle }}</p>
@@ -95,10 +114,10 @@ function goPredict(): void {
                 class="status-dot"
                 :class="{ live: state.loading }"
               ></span>
-              <span>{{ state.loading ? '正在同步数据' : '数据已同步' }}</span>
+              <span>{{ state.loading ? t('header.syncLoading') : t('header.synced') }}</span>
             </span>
             <span v-if="isAdmin" class="role-chip">ADMIN</span>
-            <div v-if="state.connected && showRangeControls" class="segmented" aria-label="时间范围">
+            <div v-if="state.connected && showRangeControls" class="segmented" :aria-label="t('header.rangeAria')">
               <button
                 v-for="option in RANGE_OPTIONS"
                 :key="option.id"
@@ -119,7 +138,7 @@ function goPredict(): void {
               @click="store.refreshData()"
             >
               <AppIcon name="refresh" :size="13" />
-              刷新数据
+              {{ t('header.refresh') }}
             </button>
             <button
               v-if="route.path !== '/predict' && route.path !== '/admin'"
@@ -128,7 +147,7 @@ function goPredict(): void {
               @click="goPredict"
             >
               <AppIcon name="sparkles" :size="14" />
-              智能预测
+              {{ t('header.smartForecast') }}
             </button>
             <button
               v-else-if="route.path === '/predict'"
@@ -137,12 +156,12 @@ function goPredict(): void {
               @click="router.push('/overview')"
             >
               <AppIcon name="layout" :size="14" />
-              返回总览
+              {{ t('header.backOverview') }}
             </button>
           </div>
         </header>
 
-        <div class="content-scroll">
+        <div ref="contentScroll" class="content-scroll">
           <RouterView v-slot="{ Component }">
             <Transition name="page-fade" mode="out-in">
               <component :is="Component" :key="route.path" />

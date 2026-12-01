@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { applianceMix } from '../utils/appliances'
 import { buildChart } from '../utils/chart'
@@ -25,29 +26,40 @@ const insights = computed(() => {
     ? (((highest.avg_daily_kwh || 0) - allAvg) / allAvg) * 100
     : 0
   const totalText = top.length
-    ? `${top[0].name}与${top[1] ? top[1].name : '其他电器'}贡献 ${(top[0].percent + (top[1]?.percent || 0)).toFixed(0)}%`
-    : '电器占比正在计算'
+    ? t('insight.mixTitle', {
+        top1: top[0].name,
+        top2: top[1] ? top[1].name : t('insight.mixFallback'),
+        percent: (top[0].percent + (top[1]?.percent || 0)).toFixed(0)
+      })
+    : t('insight.mixCalculating')
 
   return [
     {
       title: totalText,
-      detail: '优先检查高占比电器的使用时段，可更快降低日均用电。',
+      detail: t('insight.mixDetail'),
       icon: 'bolt',
       color: '#0a84ff'
     },
     {
-      title: highest ? `${highest.display_name} 是当前用电最高家庭` : '等待家庭数据',
+      title: highest
+        ? t('insight.highestTitle', { home: highest.display_name })
+        : t('insight.waitingTitle'),
       detail: highest
-        ? `日均 ${formatKwh(highest.avg_daily_kwh)} kWh，较全部家庭均值 ${highestDelta >= 0 ? '+' : ''}${highestDelta.toFixed(0)}%。`
-        : '选择家庭后显示对比洞察。',
+        ? t('insight.highestDetail', {
+            kwh: formatKwh(highest.avg_daily_kwh),
+            delta: `${highestDelta >= 0 ? '+' : ''}${highestDelta.toFixed(0)}`
+          })
+        : t('insight.waitingDetail'),
       icon: 'home',
       color: '#ff9f0a'
     },
     {
-      title: chart.peakPoint ? `${formatPeriodCn(chart.peakPoint.period)} 出现区间峰值` : '暂无峰值记录',
+      title: chart.peakPoint
+        ? t('insight.peakTitle', { period: formatPeriodCn(chart.peakPoint.period) })
+        : t('insight.emptyTitle'),
       detail: chart.peakPoint
-        ? `峰值 ${formatKwh(chart.peakPoint.value)} kWh，建议避开同时开启大功率电器。`
-        : '缺失周期会以空档展示。',
+        ? t('insight.peakDetail', { kwh: formatKwh(chart.peakPoint.value) })
+        : t('insight.emptyDetail'),
       icon: 'activity',
       color: '#8b5cf6'
     }
@@ -56,11 +68,11 @@ const insights = computed(() => {
 </script>
 
 <template>
-  <section class="card insight-card" aria-label="智能洞察">
+  <section class="card insight-card" :aria-label="t('insight.aria')">
     <div class="insight-head">
       <div>
-        <h2>智能洞察</h2>
-        <p>从当前家庭数据中自动发现</p>
+        <h2>{{ t('insight.title') }}</h2>
+        <p>{{ t('insight.subtitle') }}</p>
       </div>
       <span class="spark-badge"><AppIcon name="sparkles" :size="14" /></span>
     </div>

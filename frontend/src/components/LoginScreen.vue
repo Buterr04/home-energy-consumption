@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
+import { formatDataSourceName } from '../utils/format'
 import AppIcon from './AppIcon.vue'
+import LanguageSwitch from './LanguageSwitch.vue'
 
 const store = useEnergyStore()
 const state = store.state
@@ -28,7 +31,7 @@ async function refreshSources(): Promise<void> {
 async function submit(): Promise<void> {
   if (state.apiBusy || state.authStatus === 'connecting') return
   if (!form.dataSource) {
-    store.notify('请先选择数据源。', 'warn')
+    store.notify(t('login.chooseDataSource'), 'warn')
     return
   }
   await store.connectApi(
@@ -49,6 +52,8 @@ onMounted(async () => {
 
 <template>
   <main class="login-page">
+    <LanguageSwitch class="login-language" />
+
     <section class="login-brand-panel">
       <div class="login-brand-head">
         <div class="login-logo">
@@ -62,13 +67,13 @@ onMounted(async () => {
 
       <div class="login-brand-copy">
         <span class="login-kicker">ENERGY · INSIGHT · FORECAST</span>
-        <h1>把家庭用电，<br>看得更清楚。</h1>
-        <p>登录后即可实时查看家庭趋势、电器构成、智能预测与可导出报告。</p>
+        <h1>{{ t('login.heroLine1') }}<br>{{ t('login.heroLine2') }}</h1>
+        <p>{{ t('login.heroDesc') }}</p>
       </div>
 
       <div class="login-visual" aria-hidden="true">
         <div class="login-visual-head">
-          <span>家庭负荷</span>
+          <span>{{ t('login.householdLoad') }}</span>
           <span class="login-live"><i></i>LIVE</span>
         </div>
         <svg viewBox="0 0 430 140">
@@ -92,27 +97,27 @@ onMounted(async () => {
           <circle cx="262" cy="45" r="4" fill="#fff" stroke="#59adff" stroke-width="2" />
         </svg>
         <div class="login-visual-stats">
-          <div><span>趋势分析</span><strong>Real-time</strong></div>
-          <div><span>模型推理</span><strong>Offline</strong></div>
-          <div><span>访问权限</span><strong>角色隔离</strong></div>
+          <div><span>{{ t('login.trendAnalysis') }}</span><strong>Real-time</strong></div>
+          <div><span>{{ t('login.modelInference') }}</span><strong>Offline</strong></div>
+          <div><span>{{ t('login.accessControl') }}</span><strong>{{ t('login.roleIsolation') }}</strong></div>
         </div>
       </div>
 
       <ul class="login-features">
-        <li><AppIcon name="chart" :size="15" /><span>多家庭趋势与电器构成分析</span></li>
-        <li><AppIcon name="sparkles" :size="15" /><span>预训练模型月度用电预测</span></li>
-        <li><AppIcon name="shield" :size="15" /><span>基于角色的数据访问控制</span></li>
+        <li><AppIcon name="chart" :size="15" /><span>{{ t('login.feature1') }}</span></li>
+        <li><AppIcon name="sparkles" :size="15" /><span>{{ t('login.feature2') }}</span></li>
+        <li><AppIcon name="shield" :size="15" /><span>{{ t('login.feature3') }}</span></li>
       </ul>
 
-      <p class="login-brand-foot">趋势分析 · 用电预测 · 数据洞察</p>
+      <p class="login-brand-foot">{{ t('login.footer') }}</p>
     </section>
 
     <section class="login-form-panel">
       <form class="login-form" @submit.prevent="submit">
         <div class="login-form-head">
           <span class="login-form-eyebrow">WELCOME BACK</span>
-          <h2>登录 WattHome</h2>
-          <p>选择数据源后使用对应账号登录，不同数据源的数据彼此隔离。</p>
+          <h2>{{ t('login.title') }}</h2>
+          <p>{{ t('login.description') }}</p>
         </div>
 
         <div v-if="state.apiError" class="login-error" role="alert">
@@ -121,7 +126,7 @@ onMounted(async () => {
         </div>
 
         <label class="login-field">
-          <span>数据源</span>
+          <span>{{ t('login.dataSource') }}</span>
           <div class="login-input login-select" :class="{ loading: sourcesLoading }">
             <AppIcon name="server" :size="15" />
             <select
@@ -134,15 +139,16 @@ onMounted(async () => {
                 !state.dataSources.length
               "
             >
-              <option v-if="!state.dataSources.length" value="">无可用数据源</option>
+              <option v-if="!state.dataSources.length" value="">{{ t('login.noDataSource') }}</option>
               <option
                 v-for="source in state.dataSources"
                 :key="source.id"
                 :value="source.id"
                 :disabled="!source.available"
               >
-                {{ source.name }} · {{ source.household_count }} 户{{
-                  source.available ? '' : '（文件缺失）'
+                {{ formatDataSourceName(source.name, source.is_default) }} ·
+                {{ t('units.homes', { count: source.household_count }) }}{{
+                  source.available ? '' : t('login.fileMissing')
                 }}
               </option>
             </select>
@@ -156,11 +162,11 @@ onMounted(async () => {
           @click="refreshSources"
         >
           <AppIcon name="sparkles" :size="11" />
-          {{ sourcesLoading ? '正在读取数据源…' : '刷新数据源列表' }}
+          {{ sourcesLoading ? t('login.loadingSources') : t('login.refreshSources') }}
         </button>
 
         <label class="login-field">
-          <span>用户名</span>
+          <span>{{ t('login.username') }}</span>
           <div class="login-input">
             <AppIcon name="home" :size="15" />
             <input
@@ -168,7 +174,7 @@ onMounted(async () => {
               v-model.trim="form.username"
               type="text"
               autocomplete="username"
-              placeholder="输入用户名"
+              :placeholder="t('login.usernamePlaceholder')"
               required
               :disabled="state.apiBusy || state.authStatus === 'connecting'"
             >
@@ -176,21 +182,21 @@ onMounted(async () => {
         </label>
 
         <label class="login-field">
-          <span>密码</span>
+          <span>{{ t('login.password') }}</span>
           <div class="login-input">
             <AppIcon name="shield" :size="15" />
             <input
               v-model="form.password"
               :type="passwordVisible ? 'text' : 'password'"
               autocomplete="current-password"
-              placeholder="输入密码"
+              :placeholder="t('login.passwordPlaceholder')"
               required
               :disabled="state.apiBusy || state.authStatus === 'connecting'"
             >
             <button
               class="login-eye"
               type="button"
-              :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+              :aria-label="passwordVisible ? t('login.hidePassword') : t('login.showPassword')"
               @click="passwordVisible = !passwordVisible"
             >
               <AppIcon :name="passwordVisible ? 'eyeOff' : 'eye'" :size="15" />
@@ -210,18 +216,18 @@ onMounted(async () => {
           <AppIcon v-else name="arrowRight" :size="15" />
           {{
             state.apiBusy
-              ? '正在登录并加载数据…'
+              ? t('login.submitting')
               : state.authStatus === 'connecting'
-                ? '正在恢复登录会话…'
-                : '登录'
+                ? t('common.initializing')
+                : t('login.submit')
           }}
         </button>
 
         <div class="login-session-note">
           <span class="status-dot" :class="{ live: state.authStatus === 'connecting' }"></span>
-          <span v-if="state.authStatus === 'connecting'">正在恢复登录会话…</span>
-          <span v-else-if="state.authStatus === 'offline'">服务暂不可用，请稍后重试</span>
-          <span v-else>登录信息仅保存在当前浏览器会话中</span>
+          <span v-if="state.authStatus === 'connecting'">{{ t('login.restoreNote') }}</span>
+          <span v-else-if="state.authStatus === 'offline'">{{ t('login.offlineNote') }}</span>
+          <span v-else>{{ t('login.sessionNote') }}</span>
         </div>
       </form>
     </section>

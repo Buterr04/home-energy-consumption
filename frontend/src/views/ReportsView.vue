@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { formatKwh, formatPeople, formatPeriodCn } from '../utils/format'
 
@@ -47,8 +48,8 @@ const rows = computed(() => {
       <section class="card report-main">
         <div class="report-head">
           <div>
-            <h2>家庭用电汇总报告</h2>
-            <p>按当前所选家庭生成 CSV 月度或年度汇总</p>
+            <h2>{{ t('reports.title') }}</h2>
+            <p>{{ t('reports.subtitle') }}</p>
           </div>
           <span class="report-period">{{ periodLabel }}</span>
         </div>
@@ -60,8 +61,10 @@ const rows = computed(() => {
           <div class="report-doc-copy">
             <h3>consumption_report.csv</h3>
             <p>
-              {{ state.selectedIds.length }} 户家庭 · {{ periodLabel }} ·
-              包含 household_id、period、total_kwh、kwh_per_resident
+              {{ t('reports.docDesc', {
+                count: state.selectedIds.length,
+                period: periodLabel
+              }) }}
             </p>
             <div class="report-home-chips">
               <span
@@ -80,11 +83,11 @@ const rows = computed(() => {
           <table class="report-table">
             <thead>
               <tr>
-                <th>家庭</th>
-                <th>人口中位数</th>
-                <th>区间用电</th>
-                <th>人均用电</th>
-                <th>与均值</th>
+                <th>{{ t('reports.home') }}</th>
+                <th>{{ t('reports.peopleMedian') }}</th>
+                <th>{{ t('reports.rangeEnergy') }}</th>
+                <th>{{ t('reports.perCapita') }}</th>
+                <th>{{ t('reports.vsAverage') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -102,14 +105,14 @@ const rows = computed(() => {
         </div>
 
         <div class="export-row">
-          <div class="segmented" role="group" aria-label="报表粒度">
+          <div class="segmented" role="group" :aria-label="t('reports.granularityAria')">
             <button
               class="segment-button"
               :class="{ active: reportGranularity === 'month' }"
               type="button"
               @click="reportGranularity = 'month'"
             >
-              月度
+              {{ t('reports.monthly') }}
             </button>
             <button
               class="segment-button"
@@ -117,15 +120,15 @@ const rows = computed(() => {
               type="button"
               @click="reportGranularity = 'year'"
             >
-              年度
+              {{ t('reports.annual') }}
             </button>
           </div>
           <span class="export-note">
-            将当前所选家庭的汇总数据下载为 CSV 文件。
+            {{ t('reports.exportNote') }}
           </span>
           <button class="export-button" type="button" @click="exportReport">
             <AppIcon name="download" :size="13" />
-            导出 CSV
+            {{ t('reports.exportCsv') }}
           </button>
         </div>
       </section>
@@ -135,14 +138,14 @@ const rows = computed(() => {
           <div class="source-head">
             <span class="source-title">
               <AppIcon name="server" :size="14" />
-              数据源
+              {{ t('reports.source') }}
             </span>
             <span class="source-state" :class="{ live: state.connected }">
-              {{ state.connected ? '已连接' : '待连接' }}
+              {{ state.connected ? t('reports.connected') : t('reports.pending') }}
             </span>
           </div>
           <p>
-            当前报表与图表均基于所选数据源实时生成。
+            {{ t('reports.sourceDesc') }}
           </p>
           <button
             class="source-button"
@@ -150,17 +153,17 @@ const rows = computed(() => {
             :disabled="state.loading"
             @click="store.refreshData()"
           >
-            {{ state.loading ? '正在同步…' : '刷新数据' }}
+            {{ state.loading ? t('reports.syncing') : t('common.refresh') }}
           </button>
         </section>
 
         <section class="card recent-card">
-          <h2>最近导出</h2>
+          <h2>{{ t('reports.recent') }}</h2>
           <div v-for="item in state.recentReports" :key="item.name" class="recent-row">
             <span class="recent-icon"><AppIcon name="file" :size="12" /></span>
             <span class="recent-copy">
               <strong>{{ item.name }}</strong>
-              <span>{{ item.time }}</span>
+              <span>{{ item.time === 'justNow' ? t('common.justNow') : item.time }}</span>
             </span>
             <span class="recent-size">{{ item.size }}</span>
           </div>

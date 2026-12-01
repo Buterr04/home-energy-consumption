@@ -7,6 +7,7 @@ import InsightList from '../components/InsightList.vue'
 import MetricCard, { type DashboardMetric } from '../components/MetricCard.vue'
 import RadialGaugeChart from '../components/RadialGaugeChart.vue'
 import TrendChart from '../components/TrendChart.vue'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { buildChart } from '../utils/chart'
 import { formatPeriodCn } from '../utils/format'
@@ -40,15 +41,25 @@ const metrics = computed<DashboardMetric[]>(() => {
   const delta = firstAvg ? ((secondAvg - firstAvg) / firstAvg) * 100 : 0
   const unit = store.granularity()
   const aggregated = unit === 'month' || unit === 'year'
-  const peakLabel = unit === 'year' ? '峰值年份' : unit === 'month' ? '峰值月份' : '区间峰值'
-  const peakTrend = unit === 'year' ? '年度汇总' : unit === 'month' ? '月度汇总' : '日均峰值'
+  const peakLabel =
+    unit === 'year'
+      ? t('overview.peakYear')
+      : unit === 'month'
+        ? t('overview.peakMonth')
+        : t('overview.peakRange')
+  const peakTrend =
+    unit === 'year'
+      ? t('overview.trendYearly')
+      : unit === 'month'
+        ? t('overview.trendMonthly')
+        : t('overview.trendDailyPeak')
   const allPoints = state.seriesData.flatMap((series) => series.points)
   const validPoints = allPoints.filter((point) => point.kwh !== null).length
   const coverage = allPoints.length ? (validPoints / allPoints.length) * 100 : 0
 
   return [
     {
-      label: '所选家庭日均',
+      label: t('overview.metricSelectedDaily'),
       value: avgDaily.toFixed(2),
       unit: 'kWh',
       icon: 'bolt',
@@ -56,7 +67,7 @@ const metrics = computed<DashboardMetric[]>(() => {
       soft: '#eaf4ff',
       trend: `${delta <= 0 ? '↓ ' : '↑ '}${Math.abs(delta).toFixed(1)}%`,
       tone: delta <= 0 ? 'good' : 'warn',
-      note: '家庭画像均值'
+      note: t('overview.metricProfileAvg')
     },
     {
       label: peakLabel,
@@ -67,21 +78,30 @@ const metrics = computed<DashboardMetric[]>(() => {
       soft: '#fff5e6',
       trend: peakTrend,
       tone: '',
-      note: chart.value.peakPoint ? formatPeriodCn(chart.value.peakPoint.period) : '暂无数据'
+      note: chart.value.peakPoint
+        ? formatPeriodCn(chart.value.peakPoint.period)
+        : t('overview.noteNoData')
     },
     {
-      label: '平均室外温度',
+      label: t('overview.metricAvgTemp'),
       value: temperature.toFixed(1),
       unit: '°C',
       icon: 'thermometer',
       color: '#30a46c',
       soft: '#ebf9f1',
-      trend: state.rangeMode === '5y' ? '全部年度' : state.rangeMode === '12m' ? '年度区间' : state.rangeMode === '7d' ? '近 7 天' : '近 30 天',
+      trend:
+        state.rangeMode === '5y'
+          ? t('common.allYears')
+          : state.rangeMode === '12m'
+            ? t('common.yearRange')
+            : state.rangeMode === '7d'
+              ? t('common.last7')
+              : t('common.last30'),
       tone: '',
-      note: '来自所选家庭画像'
+      note: t('overview.noteSelectedProfile')
     },
     {
-      label: '数据覆盖',
+      label: t('overview.metricCoverage'),
       value: coverage.toFixed(1),
       unit: '%',
       icon: 'shield',
@@ -89,7 +109,7 @@ const metrics = computed<DashboardMetric[]>(() => {
       soft: '#f3efff',
       trend: `${validPoints}/${allPoints.length}`,
       tone: coverage >= 95 ? 'good' : coverage >= 80 ? '' : 'warn',
-      note: '有效周期 / 应返回周期'
+      note: t('overview.noteCoverage')
     }
   ]
 })
@@ -121,10 +141,10 @@ const relativeUsage = computed(() =>
 const relativeDelta = computed(() => relativeUsage.value - 100)
 const scoreValue = computed(() => Math.min(100, Math.max(0, relativeUsage.value)))
 const relativeTitle = computed(() => {
-  if (!averageAccessible.value) return '等待数据'
-  if (relativeUsage.value < 95) return '低于可访问家庭平均'
-  if (relativeUsage.value > 105) return '高于可访问家庭平均'
-  return '接近可访问家庭平均'
+  if (!averageAccessible.value) return t('overview.relativeWaiting')
+  if (relativeUsage.value < 95) return t('overview.relativeBelow')
+  if (relativeUsage.value > 105) return t('overview.relativeAbove')
+  return t('overview.relativeNear')
 })
 const validPeriodCount = computed(
   () =>
@@ -136,7 +156,7 @@ const validPeriodCount = computed(
 
 <template>
   <div>
-    <section class="metrics-grid" aria-label="关键指标">
+    <section class="metrics-grid" :aria-label="t('overview.metricsAria')">
       <MetricCard
         v-for="metric in metrics"
         :key="metric.label"
@@ -149,13 +169,13 @@ const validPeriodCount = computed(
       <TrendChart />
 
       <aside class="rail">
-        <section class="score-card" aria-label="相对用能水平">
+        <section class="score-card" :aria-label="t('overview.scoreAria')">
           <div class="score-head">
             <span class="score-label">
               <AppIcon name="leaf" :size="13" />
-              相对用能
+              {{ t('overview.relativeEnergy') }}
             </span>
-            <span class="score-pill">当前区间</span>
+            <span class="score-pill">{{ t('overview.currentRange') }}</span>
           </div>
           <div class="score-body">
             <div class="score-ring">
@@ -166,7 +186,7 @@ const validPeriodCount = computed(
                 track-color="rgba(255, 255, 255, 0.12)"
                 :thickness="6"
                 glow
-                label="相对用能水平"
+                :label="t('overview.relativeLevel')"
               />
               <div class="score-ring-copy">
                 <strong>{{ relativeUsage ? relativeUsage.toFixed(0) : '—' }}</strong>
@@ -176,8 +196,10 @@ const validPeriodCount = computed(
             <div class="score-copy">
               <h3>{{ relativeTitle }}</h3>
               <p>
-                所选日均 {{ averageSelected.toFixed(2) }} kWh ·
-                可访问均值 {{ averageAccessible.toFixed(2) }} kWh
+                {{ t('overview.scoreCopy', {
+                  selected: averageSelected.toFixed(2),
+                  accessible: averageAccessible.toFixed(2)
+                }) }}
               </p>
               <span class="score-chip">
                 <AppIcon name="arrowUp" :size="9" />
@@ -187,12 +209,12 @@ const validPeriodCount = computed(
           </div>
           <div class="score-foot">
             <span>
-              区间峰值
+              {{ t('overview.peakInRange') }}
               <strong>
                 {{ chart.peakPoint ? formatPeriodCn(chart.peakPoint.period) : '—' }}
               </strong>
             </span>
-            <span>有效周期 <strong>{{ validPeriodCount }}</strong></span>
+            <span>{{ t('overview.validPeriods') }} <strong>{{ validPeriodCount }}</strong></span>
           </div>
         </section>
 

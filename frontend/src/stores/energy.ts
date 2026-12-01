@@ -1,4 +1,4 @@
-import { reactive, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import {
   api,
   ApiError,
@@ -23,6 +23,7 @@ import type {
   RangeOption
 } from '../api/types'
 import { PALETTE } from '../data/constants'
+import { t } from '../i18n'
 import {
   addDays,
   downloadBlob,
@@ -88,19 +89,26 @@ interface EnergyState {
   toast: ToastState
 }
 
-export const RANGE_OPTIONS: RangeOption[] = [
-  { id: '7d', label: '7 天' },
-  { id: '30d', label: '30 天' },
-  { id: '12m', label: '12 个月' },
-  { id: '5y', label: '按年' }
-]
+const FILTER_LABEL_KEYS: Record<FilterMode, string> = {
+  all: 'filter.all',
+  'exclude-fridge': 'filter.excludeFridge',
+  'exclude-heater': 'filter.excludeHeater',
+  'exclude-other': 'filter.excludeOther'
+}
 
-export const FILTER_OPTIONS: Array<{ id: FilterMode; label: string }> = [
-  { id: 'all', label: '全部电器' },
-  { id: 'exclude-fridge', label: '排除冰箱' },
-  { id: 'exclude-heater', label: '排除热水器' },
-  { id: 'exclude-other', label: '排除其他' }
-]
+export const RANGE_OPTIONS = computed<RangeOption[]>(() => [
+  { id: '7d', label: t('range.7d') },
+  { id: '30d', label: t('range.30d') },
+  { id: '12m', label: t('range.12m') },
+  { id: '5y', label: t('range.5y') }
+])
+
+export const FILTER_OPTIONS = computed<Array<{ id: FilterMode; label: string }>>(() => [
+  { id: 'all', label: t(FILTER_LABEL_KEYS.all) },
+  { id: 'exclude-fridge', label: t(FILTER_LABEL_KEYS['exclude-fridge']) },
+  { id: 'exclude-heater', label: t(FILTER_LABEL_KEYS['exclude-heater']) },
+  { id: 'exclude-other', label: t(FILTER_LABEL_KEYS['exclude-other']) }
+])
 
 const EMPTY_MODEL: ModelInfo = {
   version: '',
@@ -169,7 +177,7 @@ function granularity(): Granularity {
 }
 
 function filterLabel(): string {
-  return (FILTER_OPTIONS.find((option) => option.id === energy.filterMode) || FILTER_OPTIONS[0]).label
+  return t(FILTER_LABEL_KEYS[energy.filterMode])
 }
 
 function applianceIdForFilter(mode: FilterMode): number | null {
@@ -366,7 +374,7 @@ async function loadLiveData(): Promise<void> {
       handleSessionExpired()
       return
     }
-    notify(error instanceof Error ? error.message : '载入数据失败。', 'warn')
+    notify(error instanceof Error ? error.message : t('toast.loadFailed'), 'warn')
   } finally {
     if (sequence === requestSeq) energy.loading = false
   }
@@ -384,7 +392,7 @@ function notify(message: string, tone: 'default' | 'warn' = 'default'): void {
 
 async function refreshData(): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录。', 'warn')
+    notify(t('toast.loginRequired'), 'warn')
     return
   }
   try {
@@ -394,7 +402,7 @@ async function refreshData(): Promise<void> {
       api.appliances()
     ])
     if (!homes.length) {
-      throw new Error('当前账号没有可访问的家庭数据。')
+      throw new Error(t('toast.noAccessibleHomes'))
     }
     energy.households = homes
     energy.appliances = appliances
@@ -409,7 +417,7 @@ async function refreshData(): Promise<void> {
     }
     resetPredictionOutput()
     await loadLiveData()
-    notify('已刷新当前数据。')
+    notify(t('toast.refreshed'))
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       handleSessionExpired()
@@ -421,19 +429,19 @@ async function refreshData(): Promise<void> {
 
 async function toggleHousehold(id: number): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录。', 'warn')
+    notify(t('toast.loginRequired'), 'warn')
     return
   }
   const index = energy.selectedIds.indexOf(id)
   if (index >= 0) {
     if (energy.selectedIds.length === 1) {
-      notify('至少保留 1 户家庭用于展示。', 'warn')
+      notify(t('toast.minOneHome'), 'warn')
       return
     }
     energy.selectedIds.splice(index, 1)
   } else {
     if (energy.selectedIds.length >= 5) {
-      notify('最多同时对比 5 户家庭。', 'warn')
+      notify(t('toast.maxFiveHomes'), 'warn')
       return
     }
     energy.selectedIds.push(id)
@@ -450,7 +458,7 @@ async function setRange(mode: RangeMode): Promise<void> {
 
 async function setFilter(mode: FilterMode): Promise<void> {
   if (!filterAvailable(mode)) {
-    notify('当前数据源没有该电器。', 'warn')
+    notify(t('toast.filterUnavailable'), 'warn')
     return
   }
   energy.filterMode = mode
@@ -465,26 +473,26 @@ function handleSessionExpired(): void {
   setAccessToken(null)
   clearData()
   energy.authStatus = 'anonymous'
-  energy.apiError = '登录状态已失效，请重新登录。'
+  energy.apiError = t('toast.sessionExpired')
 }
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'AUTH_INVALID_CREDENTIALS') {
-      return '用户名或密码错误，或该账号不属于所选数据源。'
+      return t('error.authInvalid')
     }
     if (error.code === 'DATASOURCE_NOT_FOUND') {
-      return '所选数据源不存在，请重新选择。'
+      return t('error.datasourceNotFound')
     }
     if (error.code === 'DATASOURCE_UNAVAILABLE') {
-      return '所选数据源文件不可用，请重新选择或联系管理员。'
+      return t('error.datasourceUnavailable')
     }
     if (error.code === 'NETWORK_ERROR') {
-      return '无法连接数据服务，请检查服务状态后重试。'
+      return t('error.network')
     }
     return error.message
   }
-  return error instanceof Error ? error.message : '无法连接数据服务。'
+  return error instanceof Error ? error.message : t('error.unreachable')
 }
 
 async function loadDataSources(): Promise<void> {
@@ -553,7 +561,7 @@ async function connectApi(
       api.model(),
       api.appliances()
     ])
-    if (!homes.length) throw new Error('当前账号没有可访问的家庭数据。')
+    if (!homes.length) throw new Error(t('toast.noAccessibleHomes'))
     energy.households = homes
     energy.appliances = appliances
     normalizeFilterMode()
@@ -565,7 +573,7 @@ async function connectApi(
     energy.authStatus = 'authenticated'
     resetPredictionOutput()
     await loadLiveData()
-    notify(`登录成功：${energy.user.display_name || energy.user.username}`)
+    notify(t('toast.loginSuccess', { name: energy.user.display_name || energy.user.username }))
     return true
   } catch (error) {
     setAccessToken(null)
@@ -583,7 +591,7 @@ function disconnectApi(): void {
   clearData()
   energy.authStatus = 'anonymous'
   energy.apiError = ''
-  notify('已退出登录。')
+  notify(t('toast.loggedOut'))
 }
 
 async function restoreSession(): Promise<void> {
@@ -600,7 +608,7 @@ async function restoreSession(): Promise<void> {
       api.model(),
       api.appliances()
     ])
-    if (!homes.length) throw new Error('当前账号没有可访问的家庭数据。')
+    if (!homes.length) throw new Error(t('toast.noAccessibleHomes'))
     energy.user = me
     energy.dataSourceId = me.data_source
     energy.dataSourceName = me.data_source_name
@@ -649,12 +657,12 @@ function selectPredictionMonth(period: string): void {
 
 async function runPrediction(): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录。', 'warn')
+    notify(t('toast.loginRequired'), 'warn')
     return
   }
   const householdId = energy.prediction.householdId
   if (householdId === null) {
-    notify('请先选择预测家庭。', 'warn')
+    notify(t('toast.selectPredictionHome'), 'warn')
     return
   }
   normalizePopulation()
@@ -667,7 +675,7 @@ async function runPrediction(): Promise<void> {
     energy.prediction.lastPrediction = result
     energy.prediction.selectedMonth = result.months[0]?.period ?? null
     if (result.warnings.length) notify(result.warnings[0], 'warn')
-    else notify('预测完成：未来 3 个月。')
+    else notify(t('toast.predictionDone'))
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       handleSessionExpired()
@@ -681,7 +689,7 @@ async function runPrediction(): Promise<void> {
 
 async function exportReport(granularity: 'month' | 'year' = 'month'): Promise<void> {
   if (!energy.connected) {
-    notify('请先登录。', 'warn')
+    notify(t('toast.loginRequired'), 'warn')
     return
   }
   try {
@@ -699,11 +707,11 @@ async function exportReport(granularity: 'month' | 'year' = 'month'): Promise<vo
     downloadBlob(blob, filename)
     energy.recentReports.unshift({
       name: filename,
-      time: '刚刚',
+      time: 'justNow',
       size: `${Math.max(0.1, blob.size / 1024).toFixed(1)} KB`
     })
     energy.recentReports = energy.recentReports.slice(0, 3)
-    notify('汇总报告已开始下载。')
+    notify(t('toast.reportDownloading'))
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       handleSessionExpired()

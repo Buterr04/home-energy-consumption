@@ -1,5 +1,6 @@
 import type { BreakdownItem } from '../api/types'
-import { APPLIANCE_COLORS, APPLIANCE_NAMES } from '../data/constants'
+import { APPLIANCE_COLORS, applianceLabel } from '../data/constants'
+import { t } from '../i18n'
 
 export interface MixItem extends BreakdownItem {
   name: string
@@ -18,7 +19,7 @@ export function applianceMix(breakdown: BreakdownItem[]): {
     .sort((a, b) => (b.kwh || 0) - (a.kwh || 0))
     .map((item, index) => ({
       ...item,
-      name: APPLIANCE_NAMES[item.appliance_name] || item.appliance_name,
+      name: applianceLabel(item.appliance_name),
       color: APPLIANCE_COLORS[index % APPLIANCE_COLORS.length],
       percent: ((item.kwh || 0) / Math.max(total, 0.001)) * 100
     }))
@@ -39,7 +40,7 @@ export function applianceMix(breakdown: BreakdownItem[]): {
   if (items.length > 5) {
     const restKwh = items.slice(5).reduce((sum, item) => sum + item.kwh, 0)
     baseLegend.push({
-      name: '其他',
+      name: t('appliance.otherGroup'),
       color: '#8e8e93',
       percent: ((restKwh / Math.max(total, 0.001)) * 100).toFixed(0)
     })

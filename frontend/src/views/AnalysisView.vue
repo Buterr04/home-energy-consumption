@@ -3,9 +3,10 @@ import { computed } from 'vue'
 import CompareTable from '../components/CompareTable.vue'
 import RadialGaugeChart from '../components/RadialGaugeChart.vue'
 import TrendChart from '../components/TrendChart.vue'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { applianceMix } from '../utils/appliances'
-import { formatKwh, formatNumber, formatPeriodCn } from '../utils/format'
+import { formatKwh, formatNumber, formatPeople, formatPeriodCn } from '../utils/format'
 
 const store = useEnergyStore()
 const state = store.state
@@ -36,7 +37,7 @@ const mixCaption = computed(() => {
     const range = store.rangeParams()
     return `${formatPeriodCn(range.start)} — ${formatPeriodCn(range.end)}`
   }
-  return state.rangeMode === '7d' ? '近 7 天' : '近 30 天'
+  return state.rangeMode === '7d' ? t('common.last7') : t('common.last30')
 })
 </script>
 
@@ -44,9 +45,9 @@ const mixCaption = computed(() => {
   <div>
     <section class="analysis-strip">
       <div class="strip-stats">
-        <span class="strip-stat"><span>已选择</span><strong>{{ state.selectedIds.length }} 户</strong></span>
-        <span class="strip-stat"><span>累计读数</span><strong>{{ formatNumber(totalReadings) }}</strong></span>
-        <span class="strip-stat"><span>数据覆盖</span><strong>{{ periodCoverage.percent.toFixed(1) }}%</strong></span>
+        <span class="strip-stat"><span>{{ t('analysis.selected') }}</span><strong>{{ t('units.homes', { count: state.selectedIds.length }) }}</strong></span>
+        <span class="strip-stat"><span>{{ t('analysis.cumulativeReadings') }}</span><strong>{{ formatNumber(totalReadings) }}</strong></span>
+        <span class="strip-stat"><span>{{ t('analysis.coverage') }}</span><strong>{{ periodCoverage.percent.toFixed(1) }}%</strong></span>
       </div>
       <div class="selected-home-chips">
         <span
@@ -61,16 +62,18 @@ const mixCaption = computed(() => {
     </section>
 
     <div class="main-grid analysis-mode">
-      <TrendChart title="多家庭聚合趋势" analysis />
+      <TrendChart :title="t('analysis.aggregateTrend')" analysis />
     </div>
 
     <div class="analysis-lower">
       <section class="card breakdown-detail">
         <div class="breakdown-head">
           <div>
-            <h2>电器用电明细</h2>
-            <p v-if="mix.items.length">{{ mixCaption }} · 共 {{ formatKwh(mix.total) }} kWh</p>
-            <p v-else>{{ mixCaption }} · 无分项数据</p>
+            <h2>{{ t('analysis.breakdownTitle') }}</h2>
+            <p v-if="mix.items.length">
+              {{ t('analysis.breakdownTotal', { period: mixCaption, total: formatKwh(mix.total) }) }}
+            </p>
+            <p v-else>{{ mixCaption }} · {{ t('analysis.noBreakdownData') }}</p>
           </div>
           <span class="micro-label">BREAKDOWN</span>
         </div>
@@ -93,15 +96,15 @@ const mixCaption = computed(() => {
             </div>
           </div>
           <p v-if="!mix.items.length" class="breakdown-empty">
-            该数据源只记录整户总电量（Aggregate），没有分项电器读数。
+            {{ t('analysis.aggregateOnly') }}
           </p>
         </div>
       </section>
 
       <section class="card quality-card">
         <div class="quality-head">
-          <h2>数据覆盖</h2>
-          <p>当前请求区间内实际返回的周期</p>
+          <h2>{{ t('analysis.coverageTitle') }}</h2>
+          <p>{{ t('analysis.coverageSubtitle') }}</p>
         </div>
         <div class="quality-body">
           <div class="quality-ring">
@@ -111,7 +114,7 @@ const mixCaption = computed(() => {
               color="#34c759"
               track-color="rgba(66, 181, 100, 0.10)"
               :thickness="9"
-              label="数据覆盖率"
+              :label="t('analysis.coverageLabel')"
             />
             <div class="quality-ring-copy">
               <strong>{{ periodCoverage.percent.toFixed(1) }}%</strong>
@@ -119,10 +122,10 @@ const mixCaption = computed(() => {
             </div>
           </div>
           <div class="quality-rows">
-            <div class="quality-row"><span>有效周期</span><strong>{{ formatNumber(periodCoverage.valid) }}</strong></div>
-            <div class="quality-row"><span>缺失周期</span><strong>{{ formatNumber(periodCoverage.missing) }}</strong></div>
-            <div class="quality-row"><span>覆盖家庭</span><strong>{{ state.selectedIds.length }} 户</strong></div>
-            <div class="quality-row"><span>平均人口</span><strong>{{ averagePeople.toFixed(1) }} 人</strong></div>
+            <div class="quality-row"><span>{{ t('analysis.validPeriods') }}</span><strong>{{ formatNumber(periodCoverage.valid) }}</strong></div>
+            <div class="quality-row"><span>{{ t('analysis.missingPeriods') }}</span><strong>{{ formatNumber(periodCoverage.missing) }}</strong></div>
+            <div class="quality-row"><span>{{ t('analysis.coveredHomes') }}</span><strong>{{ t('units.homes', { count: state.selectedIds.length }) }}</strong></div>
+            <div class="quality-row"><span>{{ t('analysis.avgPeople') }}</span><strong>{{ formatPeople(averagePeople) }}</strong></div>
           </div>
         </div>
       </section>

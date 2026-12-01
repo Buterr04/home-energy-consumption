@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
-import { formatKwh, formatPeople, formatTemp } from '../utils/format'
+import {
+  formatDataSourceName,
+  formatKwh,
+  formatPeople,
+  formatTemp
+} from '../utils/format'
 import AppIcon from './AppIcon.vue'
 
 const store = useEnergyStore()
@@ -13,40 +19,50 @@ const profileOpen = ref(false)
 const homeSearch = ref('')
 
 const baseNavItems = [
-  { id: 'overview', label: '能源总览', icon: 'layout', path: '/overview' },
-  { id: 'analysis', label: '用电分析', icon: 'chart', path: '/analysis' },
-  { id: 'predict', label: '智能预测', icon: 'sparkles', path: '/predict', badge: 'AI' },
-  { id: 'reports', label: '报告中心', icon: 'file', path: '/reports' }
+  { id: 'overview', labelKey: 'nav.overview', icon: 'layout', path: '/overview' },
+  { id: 'analysis', labelKey: 'nav.analysis', icon: 'chart', path: '/analysis' },
+  { id: 'predict', labelKey: 'nav.predict', icon: 'sparkles', path: '/predict', badge: 'AI' },
+  { id: 'reports', labelKey: 'nav.reports', icon: 'file', path: '/reports' }
 ]
 
 const userName = computed(
-  () => state.user?.display_name || state.user?.username || '未登录'
+  () => state.user?.display_name || state.user?.username || t('sidebar.notSignedIn')
 )
 const userInitial = computed(() =>
   state.user ? userName.value.slice(0, 1).toUpperCase() : '·'
 )
 const userRoleLabel = computed(() =>
-  state.user ? (state.user.role === 'admin' ? '管理员' : '普通用户') : '未登录'
+  state.user
+    ? state.user.role === 'admin'
+      ? t('sidebar.roleAdmin')
+      : t('sidebar.roleUser')
+    : t('sidebar.notSignedIn')
 )
 const isAdmin = computed(() => state.user?.role === 'admin')
 const dataSourceLabel = computed(
-  () => state.dataSourceName || state.dataSourceId || '未选择数据源'
+  () =>
+    formatDataSourceName(state.dataSourceName) ||
+    state.dataSourceId ||
+    t('sidebar.noDataSource')
 )
 const navItems = computed(() =>
-  isAdmin.value
+  (isAdmin.value
     ? [
         ...baseNavItems,
         {
           id: 'admin',
-          label: '管理控制台',
+          labelKey: 'nav.admin',
           icon: 'shield',
           path: '/admin',
           badge: 'ADMIN'
         }
       ]
     : baseNavItems
+  ).map((item) => ({ ...item, label: t(item.labelKey) }))
 )
-const householdSectionLabel = computed(() => (isAdmin.value ? '全部家庭' : '我的家庭'))
+const householdSectionLabel = computed(() =>
+  isAdmin.value ? t('sidebar.allHomes') : t('sidebar.myHomes')
+)
 const selectionPercent = computed(() => Math.min(100, (state.selectedIds.length / 5) * 100))
 const visibleHouseholds = computed(() => {
   const query = homeSearch.value.trim().toLowerCase()
@@ -76,10 +92,10 @@ const hiddenHouseholdCount = computed(() => {
   return Math.max(0, matched.length - visibleHouseholds.value.length)
 })
 const connectionLabel = computed(() => {
-  if (state.authStatus === 'connecting') return '正在同步数据…'
-  if (state.connected) return isAdmin.value ? '管理员模式' : '数据已同步'
-  if (state.authStatus === 'offline') return '数据连接失败'
-  return '请先登录'
+  if (state.authStatus === 'connecting') return t('sidebar.connecting')
+  if (state.connected) return isAdmin.value ? t('sidebar.adminMode') : t('sidebar.synced')
+  if (state.authStatus === 'offline') return t('sidebar.connectionFailed')
+  return t('sidebar.signInRequired')
 })
 
 function navigate(path: string): void {
@@ -116,17 +132,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="sidebar" aria-label="应用侧边栏">
+  <aside class="sidebar" :aria-label="t('sidebar.aria')">
     <div class="workspace">
       <div class="app-mark"><AppIcon name="bolt" :size="17" /></div>
       <div class="workspace-copy">
         <p class="workspace-name">WattHome</p>
-        <span class="workspace-sub">家庭能源分析</span>
+        <span class="workspace-sub">{{ t('app.subtitle') }}</span>
       </div>
     </div>
 
     <div class="sidebar-scroll">
-      <p class="section-label">工作区</p>
+      <p class="section-label">{{ t('sidebar.workspace') }}</p>
       <nav class="nav-list">
         <button
           v-for="item in navItems"
@@ -156,13 +172,13 @@ onBeforeUnmount(() => {
         <input
           v-model.trim="homeSearch"
           type="search"
-          :placeholder="isAdmin ? `搜索 ${state.households.length} 户家庭` : '搜索家庭'"
-          aria-label="搜索家庭"
+          :placeholder="isAdmin ? t('sidebar.searchAll', { count: state.households.length }) : t('sidebar.searchHomes')"
+          :aria-label="t('sidebar.searchHomes')"
         >
         <button
           v-if="homeSearch"
           type="button"
-          aria-label="清除搜索"
+          :aria-label="t('sidebar.clearSearch')"
           @click="homeSearch = ''"
         >
           <AppIcon name="close" :size="10" />
@@ -175,7 +191,7 @@ onBeforeUnmount(() => {
           class="home-row"
           :class="{ selected: state.selectedIds.includes(home.household_id) }"
           type="button"
-          :aria-label="`${home.display_name}，${formatPeople(home.size_median)}，日均 ${formatKwh(home.avg_daily_kwh)} kWh`"
+          :aria-label="t('sidebar.homeAria', { name: home.display_name, people: formatPeople(home.size_median), kwh: formatKwh(home.avg_daily_kwh) })"
           :aria-pressed="state.selectedIds.includes(home.household_id)"
           @click="store.toggleHousehold(home.household_id)"
         >
@@ -194,16 +210,16 @@ onBeforeUnmount(() => {
           </span>
         </button>
         <p v-if="!visibleHouseholds.length" class="home-list-empty">
-          没有匹配的家庭
+          {{ t('sidebar.noMatchingHomes') }}
         </p>
         <p v-else-if="hiddenHouseholdCount" class="home-list-note">
-          还有 {{ hiddenHouseholdCount }} 户未显示，使用搜索快速定位
+          {{ t('sidebar.hiddenHomes', { count: hiddenHouseholdCount }) }}
         </p>
       </div>
 
       <div v-if="state.households.length" class="selection-meter">
         <div class="selection-meter-head">
-          <span>对比选择</span>
+          <span>{{ t('sidebar.compareSelection') }}</span>
           <strong>{{ state.selectedIds.length }} / 5</strong>
         </div>
         <div class="meter-track">
@@ -226,14 +242,16 @@ onBeforeUnmount(() => {
           class="profile-button"
           :class="{ open: profileOpen }"
           type="button"
-          :aria-label="'账户：' + userName"
+          :aria-label="t('sidebar.accountAria', { name: userName })"
           @click.stop="profileOpen = !profileOpen"
         >
           <span class="avatar">{{ userInitial }}</span>
           <span class="profile-copy">
             <span class="profile-name">{{ userName }}</span>
             <span class="profile-role">
-              {{ userRoleLabel }}<template v-if="state.connected"> · {{ state.households.length }} 户</template>
+              {{ userRoleLabel }}<template v-if="state.connected">
+                · {{ t('units.homes', { count: state.households.length }) }}
+              </template>
             </span>
           </span>
           <span class="profile-chevron"><AppIcon name="chevronDown" :size="12" /></span>
@@ -243,10 +261,10 @@ onBeforeUnmount(() => {
           <div class="popover-head">
             <strong>{{ userName }}</strong>
             <span v-if="state.user">
-              @{{ state.user.username }} · {{ userRoleLabel }} · 已登录
+              @{{ state.user.username }} · {{ userRoleLabel }} · {{ t('sidebar.loggedIn') }}
             </span>
-            <span v-else>尚未登录</span>
-            <span>数据源：{{ dataSourceLabel }}</span>
+            <span v-else>{{ t('sidebar.notLoggedIn') }}</span>
+            <span>{{ t('sidebar.dataSource', { name: dataSourceLabel }) }}</span>
           </div>
           <button
             v-if="state.connected"
@@ -255,7 +273,7 @@ onBeforeUnmount(() => {
             @click="profileOpen = false; store.refreshData()"
           >
             <AppIcon name="refresh" :size="13" />
-            刷新数据
+            {{ t('common.refresh') }}
           </button>
           <button
             v-if="state.connected"
@@ -264,7 +282,7 @@ onBeforeUnmount(() => {
             @click="profileOpen = false; store.disconnectApi()"
           >
             <AppIcon name="arrowRight" :size="13" />
-            退出登录
+            {{ t('sidebar.logout') }}
           </button>
         </div>
       </div>

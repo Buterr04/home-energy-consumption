@@ -1,3 +1,20 @@
+import { currentLocaleTag, getLocale, t } from '../i18n'
+
+const EN_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec'
+]
+
 export function pad(value: number | string): string {
   return String(value).padStart(2, '0')
 }
@@ -23,16 +40,28 @@ export function periodYear(period: string): string {
 
 export function formatPeriodShort(period: string): string {
   if (!period) return ''
-  if (period.length === 7) return `${Number(period.slice(5, 7))}月`
+  if (period.length === 7) {
+    return getLocale() === 'zh'
+      ? `${Number(period.slice(5, 7))}月`
+      : EN_MONTHS[Number(period.slice(5, 7)) - 1]
+  }
   if (period.length === 4) return period
   return `${Number(period.slice(5, 7))}/${Number(period.slice(8, 10))}`
 }
 
 export function formatPeriodCn(period: string): string {
   if (!period) return ''
-  if (period.length === 7) return `${period.slice(0, 4)}年${Number(period.slice(5, 7))}月`
-  if (period.length === 4) return `${period}年`
-  return `${period.slice(0, 4)}年${Number(period.slice(5, 7))}月${Number(period.slice(8, 10))}日`
+  const year = period.slice(0, 4)
+  const month = Number(period.slice(5, 7))
+  const day = Number(period.slice(8, 10))
+  if (getLocale() === 'zh') {
+    if (period.length === 7) return `${year}年${month}月`
+    if (period.length === 4) return `${year}年`
+    return `${year}年${month}月${day}日`
+  }
+  if (period.length === 7) return `${EN_MONTHS[month - 1]} ${year}`
+  if (period.length === 4) return year
+  return `${day} ${EN_MONTHS[month - 1]} ${year}`
 }
 
 export function formatKwh(value: number | null | undefined): string {
@@ -48,16 +77,30 @@ export function formatCompact(value: number | null | undefined): string {
 }
 
 export function formatNumber(value: number | null | undefined): string {
-  return Number(value || 0).toLocaleString('zh-CN')
+  return Number(value || 0).toLocaleString(currentLocaleTag())
 }
 
 export function formatPeople(value: number | null | undefined): string {
-  if (value == null) return '— 人'
-  return `${Number(value).toFixed(Number(value) % 1 === 0 ? 0 : 1)} 人`
+  if (value == null) return t('units.people', { count: '—' })
+  const number = Number(value)
+  const formatted = number.toFixed(number % 1 === 0 ? 0 : 1)
+  return t('units.people', { count: formatted }, number)
 }
 
 export function formatTemp(value: number | null | undefined): string {
   return value == null ? '— °C' : `${Number(value).toFixed(1)} °C`
+}
+
+export function formatDataSourceName(
+  name: string | null | undefined,
+  isDefault = false
+): string {
+  const normalized = String(name || '').trim()
+  if (!normalized) return ''
+  if (isDefault || normalized === '默认数据源' || normalized === 'Default data source') {
+    return t('dataSource.defaultName')
+  }
+  return normalized
 }
 
 export function axisValue(value: number): string {

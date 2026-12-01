@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EChartsOption } from 'echarts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from '../i18n'
 import { echarts, type ChartInstance } from '../utils/echarts'
 import { formatPeriodCn } from '../utils/format'
 
@@ -48,7 +49,7 @@ function formatProfileTooltip(params: unknown): string {
     <div class="tooltip-date">${periodLabel.value} · ${index}:00</div>
     <div class="tooltip-row">
       <span class="tt-dot" style="--tt-color:#0a84ff"></span>
-      <span>每小时平均功率</span>
+      <span>${t('chart.hourlyAveragePower')}</span>
       <strong>${value.toFixed(3)} kW</strong>
     </div>
   `
@@ -88,7 +89,7 @@ const chartOption = computed<EChartsOption>(() => ({
       color: '#979fad',
       fontSize: 11.5,
       interval: (index: number) => index === 23 || index % 4 === 0,
-      formatter: (value: string) => `${value}时`
+      formatter: (value: string) => t('units.hours', { count: value })
     }
   },
   yAxis: {
@@ -112,7 +113,7 @@ const chartOption = computed<EChartsOption>(() => ({
   },
   series: [
     {
-      name: '每小时平均功率',
+      name: t('chart.hourlyAveragePower'),
       type: 'line',
       data: values.value,
       showSymbol: true,
@@ -157,7 +158,7 @@ const chartOption = computed<EChartsOption>(() => ({
         },
         label: {
           show: true,
-          formatter: '峰值',
+          formatter: t('chart.peak'),
           position: 'top' as const,
           distance: 7,
           color: '#5c83b3',
@@ -166,7 +167,7 @@ const chartOption = computed<EChartsOption>(() => ({
         },
         data: [
           {
-            name: '峰值',
+            name: t('chart.peak'),
             coord: [peakHour.value, peakValue.value] as [number, number]
           }
         ]
@@ -201,14 +202,17 @@ watch(chartOption, updateChart)
   <section class="card profile-card">
     <header class="card-heading">
       <div>
-        <h2>典型日 24 小时功率曲线</h2>
+        <h2>{{ t('chart.profileTitle') }}</h2>
         <p>
-          {{ periodLabel }} · 每小时平均功率
-          · 峰值 {{ peakValue.toFixed(3) }} kW（{{ peakHour }} 时）
+          {{ t('chart.profileSubtitle', {
+            period: periodLabel,
+            peak: peakValue.toFixed(3),
+            hour: t('units.hours', { count: peakHour })
+          }) }}
         </p>
       </div>
       <span class="profile-total">
-        <small>日合计</small>
+        <small>{{ t('chart.dailyTotal') }}</small>
         {{ dailyTotal.toFixed(2) }} kWh
       </span>
     </header>
@@ -218,12 +222,12 @@ watch(chartOption, updateChart)
         ref="chartEl"
         class="echart-canvas profile-chart"
         role="img"
-        :aria-label="`${periodLabel} 典型日 24 小时用电功率折线图`"
+        :aria-label="t('chart.dailyProfileAria', { period: periodLabel })"
       ></div>
-      <span class="chart-axis-unit profile-axis-unit">KW · 每小时平均</span>
+      <span class="chart-axis-unit profile-axis-unit">{{ t('chart.hourlyAverageUnit') }}</span>
 
       <div v-if="props.loading" class="chart-loading">
-        <span class="spinner" aria-label="正在载入曲线"></span>
+        <span class="spinner" :aria-label="t('chart.curveLoading')"></span>
       </div>
     </div>
   </section>

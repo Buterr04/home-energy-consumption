@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { EChartsOption } from 'echarts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { FILTER_OPTIONS, useEnergyStore } from '../stores/energy'
+import { t } from '../i18n'
+import { FILTER_OPTIONS, useEnergyStore, type FilterMode } from '../stores/energy'
 import { buildChart } from '../utils/chart'
 import {
   axisValue,
@@ -18,7 +19,7 @@ const props = withDefaults(
     analysis?: boolean
   }>(),
   {
-    title: '用电趋势',
+    title: '',
     analysis: false
   }
 )
@@ -37,7 +38,7 @@ const chart = computed(() =>
 
 const chartWindowLabel = computed(() => {
   const periods = chart.value.periods
-  if (!periods.length) return '暂无数据'
+  if (!periods.length) return t('trend.noData')
   if (store.granularity() === 'month') {
     return `${formatPeriodCn(periods[0])} — ${formatPeriodCn(periods[periods.length - 1])}`
   }
@@ -46,10 +47,10 @@ const chartWindowLabel = computed(() => {
 
 const chartSubtitle = computed(() =>
   store.granularity() === 'year'
-    ? '按年汇总用电量'
+    ? t('trend.subtitleYearly')
     : store.granularity() === 'month'
-      ? '按月汇总用电量'
-      : '每日总用电量'
+      ? t('trend.subtitleMonthly')
+      : t('trend.subtitleDaily')
 )
 
 function escapeHtml(value: string): string {
@@ -88,7 +89,7 @@ function formatTrendTooltip(params: unknown): string {
     ? `
       <div class="tooltip-row average">
         <span class="tt-dot"></span>
-        <span>全部家庭平均</span>
+        <span>${t('trend.allHomesAverage')}</span>
         <strong>${formatKwh(data.avgValues[index])}</strong>
       </div>
     `
@@ -126,7 +127,7 @@ const chartOption = computed<EChartsOption>(() => {
           },
           label: {
             show: true,
-            formatter: '峰值',
+            formatter: t('trend.peak'),
             position: 'top' as const,
             distance: 6,
             color: '#5684b6',
@@ -135,7 +136,7 @@ const chartOption = computed<EChartsOption>(() => {
           },
           data: [
             {
-              name: '峰值',
+              name: t('trend.peak'),
               coord: [data.peakPoint.period, data.peakPoint.value] as [
                 string,
                 number
@@ -148,7 +149,7 @@ const chartOption = computed<EChartsOption>(() => {
   const averageSeries = state.showAverage
     ? [
         {
-          name: '全部家庭平均',
+          name: t('trend.allHomesAverage'),
           type: 'line' as const,
           data: data.avgValues,
           connectNulls: true,
@@ -288,7 +289,7 @@ function updateChart(): void {
   chartInstance.setOption(chartOption.value, { notMerge: true })
 }
 
-async function selectFilter(mode: (typeof FILTER_OPTIONS)[number]['id']): Promise<void> {
+async function selectFilter(mode: FilterMode): Promise<void> {
   filterOpen.value = false
   await store.setFilter(mode)
 }
@@ -318,14 +319,14 @@ watch(chartOption, updateChart)
 </script>
 
 <template>
-  <section class="card trend-card" aria-label="用电趋势">
+  <section class="card trend-card" :aria-label="t('trend.aria')">
     <header class="card-heading">
       <div>
-        <h2>{{ props.title }}</h2>
+        <h2>{{ props.title || t('trend.title') }}</h2>
         <p>
           {{ chartWindowLabel }} · {{ chartSubtitle }}
-          · 缺失周期按相邻观测点连接
-          <template v-if="props.analysis"> · 最多 5 户同时对比</template>
+          · {{ t('trend.missingConnected') }}
+          <template v-if="props.analysis"> · {{ t('trend.maxFive') }}</template>
         </p>
       </div>
       <div class="chart-actions">
@@ -336,7 +337,7 @@ watch(chartOption, updateChart)
             @change="store.setShowAverage(($event.target as HTMLInputElement).checked)"
           >
           <span class="switch-track"></span>
-          <span>全部家庭均值</span>
+          <span>{{ t('trend.showAverage') }}</span>
         </label>
         <div ref="filterWrap" class="filter-wrap">
           <button
@@ -356,7 +357,7 @@ watch(chartOption, updateChart)
               class="filter-option"
               :class="{ active: state.filterMode === option.id }"
               :disabled="!store.filterAvailable(option.id)"
-              :title="store.filterAvailable(option.id) ? undefined : '当前数据源没有该电器'"
+              :title="store.filterAvailable(option.id) ? undefined : t('filter.unavailableTooltip')"
               type="button"
               @click.stop="selectFilter(option.id)"
             >
@@ -375,7 +376,7 @@ watch(chartOption, updateChart)
       </span>
       <span v-if="state.showAverage" class="legend-item">
         <span class="legend-line"></span>
-        全部家庭平均
+        {{ t('trend.allHomesAverage') }}
       </span>
     </div>
 
@@ -384,11 +385,11 @@ watch(chartOption, updateChart)
         ref="chartEl"
         class="echart-canvas"
         role="img"
-        aria-label="所选家庭用电趋势折线图"
+        :aria-label="t('trend.chartAria')"
       ></div>
       <span class="chart-axis-unit">{{ chart.axisUnit }}</span>
       <div v-if="state.loading" class="chart-loading">
-        <span class="spinner" aria-label="正在载入数据"></span>
+        <span class="spinner" :aria-label="t('trend.loadingAria')"></span>
       </div>
     </div>
   </section>

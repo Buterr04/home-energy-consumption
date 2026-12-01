@@ -42,6 +42,8 @@ iPadOS 半透明侧栏风格的静态单文件视觉稿在 `prototype/ipados-vue
 
 正式前端位于 `frontend/`，使用 Vue 3、TypeScript、Vite、Vue Router 和 ECharts。界面为全屏 iPadOS 半透明侧栏布局，包含能源总览、用电分析、智能预测、报告中心和管理员控制台；趋势、24 小时曲线、电器构成、迷你趋势和环形占比统一由 ECharts 按需渲染。
 
+界面支持中文 / English 即时切换：登录页右上角和登录后的顶部工具栏均提供语言按钮，选择会保存在浏览器 `localStorage` 中，日期、人数、电器名称、图表提示和状态消息会同步切换。
+
 ```bash
 cd frontend
 npm install
