@@ -10,6 +10,7 @@ import {
   setDataSourceId
 } from '../api/client'
 import type {
+  Appliance,
   AverageSeriesPoint,
   AuthUser,
   BreakdownItem,
@@ -75,6 +76,7 @@ interface EnergyState {
   dataSourceId: string
   dataSourceName: string
   households: Household[]
+  appliances: Appliance[]
   selectedIds: number[]
   seriesData: HouseholdSeries[]
   averageData: AverageSeriesPoint[]
@@ -125,6 +127,7 @@ export const energy = reactive<EnergyState>({
   dataSourceId: getDataSourceId(),
   dataSourceName: '',
   households: [],
+  appliances: [],
   selectedIds: [],
   seriesData: [],
   averageData: [],
@@ -169,11 +172,33 @@ function filterLabel(): string {
   return (FILTER_OPTIONS.find((option) => option.id === energy.filterMode) || FILTER_OPTIONS[0]).label
 }
 
+function applianceIdForFilter(mode: FilterMode): number | null {
+  const wanted =
+    mode === 'exclude-fridge'
+      ? 'fridge'
+      : mode === 'exclude-heater'
+        ? 'heater'
+        : mode === 'exclude-other'
+          ? 'other'
+          : ''
+  if (!wanted) return null
+  return (
+    energy.appliances.find(
+      (appliance) => appliance.name.trim().toLowerCase() === wanted
+    )?.appliance_id ?? null
+  )
+}
+
 function excludedApplianceId(): number | null {
-  if (energy.filterMode === 'exclude-fridge') return 4
-  if (energy.filterMode === 'exclude-heater') return 5
-  if (energy.filterMode === 'exclude-other') return 6
-  return null
+  return applianceIdForFilter(energy.filterMode)
+}
+
+function filterAvailable(mode: FilterMode): boolean {
+  return mode === 'all' || applianceIdForFilter(mode) !== null
+}
+
+function normalizeFilterMode(): void {
+  if (!filterAvailable(energy.filterMode)) energy.filterMode = 'all'
 }
 
 function rangeParams(): RangeParams {
@@ -265,6 +290,7 @@ function clearData(): void {
   energy.user = null
   energy.dataSourceName = ''
   energy.households = []
+  energy.appliances = []
   energy.selectedIds = []
   energy.seriesData = []
   energy.averageData = []
@@ -362,11 +388,17 @@ async function refreshData(): Promise<void> {
     return
   }
   try {
-    const [homes, model] = await Promise.all([api.allHouseholds(), api.model()])
+    const [homes, model, appliances] = await Promise.all([
+      api.allHouseholds(),
+      api.model(),
+      api.appliances()
+    ])
     if (!homes.length) {
       throw new Error('当前账号没有可访问的家庭数据。')
     }
     energy.households = homes
+    energy.appliances = appliances
+    normalizeFilterMode()
     energy.modelInfo = model
     const accessibleIds = new Set(homes.map((home) => home.household_id))
     energy.selectedIds = energy.selectedIds.filter((id) => accessibleIds.has(id))
@@ -417,6 +449,10 @@ async function setRange(mode: RangeMode): Promise<void> {
 }
 
 async function setFilter(mode: FilterMode): Promise<void> {
+  if (!filterAvailable(mode)) {
+    notify('当前数据源没有该电器。', 'warn')
+    return
+  }
   energy.filterMode = mode
   await loadLiveData()
 }
@@ -512,9 +548,15 @@ async function connectApi(
     setDataSourceId(login.data_source)
     energy.user = login.user
     energy.user = await api.me()
-    const [homes, model] = await Promise.all([api.allHouseholds(), api.model()])
+    const [homes, model, appliances] = await Promise.all([
+      api.allHouseholds(),
+      api.model(),
+      api.appliances()
+    ])
     if (!homes.length) throw new Error('当前账号没有可访问的家庭数据。')
     energy.households = homes
+    energy.appliances = appliances
+    normalizeFilterMode()
     energy.selectedIds = homes
       .slice(0, Math.min(3, homes.length))
       .map((home) => home.household_id)
@@ -552,10 +594,11 @@ async function restoreSession(): Promise<void> {
   }
   energy.authStatus = 'connecting'
   try {
-    const [me, homes, model] = await Promise.all([
+    const [me, homes, model, appliances] = await Promise.all([
       api.me(),
       api.allHouseholds(),
-      api.model()
+      api.model(),
+      api.appliances()
     ])
     if (!homes.length) throw new Error('当前账号没有可访问的家庭数据。')
     energy.user = me
@@ -563,6 +606,8 @@ async function restoreSession(): Promise<void> {
     energy.dataSourceName = me.data_source_name
     setDataSourceId(me.data_source)
     energy.households = homes
+    energy.appliances = appliances
+    normalizeFilterMode()
     energy.selectedIds = homes
       .slice(0, Math.min(3, homes.length))
       .map((home) => home.household_id)
@@ -675,6 +720,7 @@ export function useEnergyStore() {
     activeEndDate,
     granularity,
     filterLabel,
+    filterAvailable,
     rangeParams,
     colorForHousehold,
     toggleHousehold,
