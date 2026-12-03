@@ -2032,12 +2032,14 @@ select {
 
 .rail {
   display: grid;
-  grid-template-rows: 176px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 12px;
 }
 
 .score-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   padding: 16px 17px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -2173,15 +2175,12 @@ select {
 }
 
 .score-foot {
-  position: absolute;
   z-index: 2;
-  right: 17px;
-  bottom: 13px;
-  left: 17px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  margin-top: 10px;
   padding-top: 9px;
   border-top: 1px solid rgba(255, 255, 255, 0.09);
   color: rgba(255, 255, 255, 0.48);
@@ -4916,6 +4915,10 @@ select {
     height: 92px;
   }
 
+  .compare-table {
+    min-width: 0;
+  }
+
   .compare-table th:nth-child(4),
   .compare-table td:nth-child(4) {
     display: none;
@@ -5305,6 +5308,11 @@ select {
 
   .compare-table th:nth-child(2),
   .compare-table td:nth-child(2) {
+    display: none;
+  }
+
+  .compare-table th:nth-child(5),
+  .compare-table td:nth-child(5) {
     display: none;
   }
 
