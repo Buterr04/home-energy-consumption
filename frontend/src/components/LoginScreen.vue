@@ -5,6 +5,7 @@ import { useEnergyStore } from '../stores/energy'
 import { formatDataSourceName } from '../utils/format'
 import AppIcon from './AppIcon.vue'
 import LanguageSwitch from './LanguageSwitch.vue'
+import SpotlightCard from './SpotlightCard.vue'
 
 const store = useEnergyStore()
 const state = store.state
@@ -71,7 +72,11 @@ onMounted(async () => {
         <p>{{ t('login.heroDesc') }}</p>
       </div>
 
-      <div class="login-visual" aria-hidden="true">
+      <SpotlightCard
+        class="login-visual"
+        spotlight-color="#4aa8ff"
+        aria-hidden="true"
+      >
         <div class="login-visual-head">
           <span>{{ t('login.householdLoad') }}</span>
           <span class="login-live"><i></i>LIVE</span>
@@ -101,7 +106,7 @@ onMounted(async () => {
           <div><span>{{ t('login.modelInference') }}</span><strong>Offline</strong></div>
           <div><span>{{ t('login.accessControl') }}</span><strong>{{ t('login.roleIsolation') }}</strong></div>
         </div>
-      </div>
+      </SpotlightCard>
 
       <ul class="login-features">
         <li><AppIcon name="chart" :size="15" /><span>{{ t('login.feature1') }}</span></li>
@@ -113,7 +118,12 @@ onMounted(async () => {
     </section>
 
     <section class="login-form-panel">
-      <form class="login-form" @submit.prevent="submit">
+      <SpotlightCard
+        as="form"
+        class="login-form"
+        spotlight-color="#0a84ff"
+        @submit.prevent="submit"
+      >
         <div class="login-form-head">
           <span class="login-form-eyebrow">WELCOME BACK</span>
           <h2>{{ t('login.title') }}</h2>
@@ -229,7 +239,7 @@ onMounted(async () => {
           <span v-else-if="state.authStatus === 'offline'">{{ t('login.offlineNote') }}</span>
           <span v-else>{{ t('login.sessionNote') }}</span>
         </div>
-      </form>
+      </SpotlightCard>
     </section>
   </main>
 </template>

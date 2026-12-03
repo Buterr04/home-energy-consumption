@@ -6,6 +6,7 @@ import { applianceMix } from '../utils/appliances'
 import { buildChart } from '../utils/chart'
 import { formatKwh, formatPeriodCn } from '../utils/format'
 import AppIcon from './AppIcon.vue'
+import SpotlightCard from './SpotlightCard.vue'
 
 const store = useEnergyStore()
 const state = store.state
@@ -68,7 +69,12 @@ const insights = computed(() => {
 </script>
 
 <template>
-  <section class="card insight-card" :aria-label="t('insight.aria')">
+  <SpotlightCard
+    class="card insight-card"
+    role="region"
+    spotlight-color="#8b5cf6"
+    :aria-label="t('insight.aria')"
+  >
     <div class="insight-head">
       <div>
         <h2>{{ t('insight.title') }}</h2>
@@ -90,5 +96,5 @@ const insights = computed(() => {
         </span>
       </div>
     </div>
-  </section>
+  </SpotlightCard>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
+import SpotlightCard from '../components/SpotlightCard.vue'
 import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { formatKwh, formatPeople, formatPeriodCn } from '../utils/format'
@@ -45,7 +46,11 @@ const rows = computed(() => {
 <template>
   <div>
     <section class="reports-layout">
-      <section class="card report-main">
+      <SpotlightCard
+        class="card report-main"
+        role="region"
+        spotlight-color="#0a84ff"
+      >
         <div class="report-head">
           <div>
             <h2>{{ t('reports.title') }}</h2>
@@ -131,10 +136,14 @@ const rows = computed(() => {
             {{ t('reports.exportCsv') }}
           </button>
         </div>
-      </section>
+      </SpotlightCard>
 
       <aside class="reports-side">
-        <section class="source-card">
+        <SpotlightCard
+          class="source-card"
+          role="region"
+          spotlight-color="#0a84ff"
+        >
           <div class="source-head">
             <span class="source-title">
               <AppIcon name="server" :size="14" />
@@ -155,9 +164,13 @@ const rows = computed(() => {
           >
             {{ state.loading ? t('reports.syncing') : t('common.refresh') }}
           </button>
-        </section>
+        </SpotlightCard>
 
-        <section class="card recent-card">
+        <SpotlightCard
+          class="card recent-card"
+          role="region"
+          spotlight-color="#8b5cf6"
+        >
           <h2>{{ t('reports.recent') }}</h2>
           <div v-for="item in state.recentReports" :key="item.name" class="recent-row">
             <span class="recent-icon"><AppIcon name="file" :size="12" /></span>
@@ -167,7 +180,7 @@ const rows = computed(() => {
             </span>
             <span class="recent-size">{{ item.size }}</span>
           </div>
-        </section>
+        </SpotlightCard>
       </aside>
     </section>
   </div>

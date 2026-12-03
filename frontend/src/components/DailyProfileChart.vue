@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { echarts, type ChartInstance } from '../utils/echarts'
 import { formatPeriodCn } from '../utils/format'
+import SpotlightCard from './SpotlightCard.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -199,7 +200,11 @@ watch(chartOption, updateChart)
 </script>
 
 <template>
-  <section class="card profile-card">
+  <SpotlightCard
+    class="card profile-card"
+    role="region"
+    spotlight-color="#0a84ff"
+  >
     <header class="card-heading">
       <div>
         <h2>{{ t('chart.profileTitle') }}</h2>
@@ -230,5 +235,5 @@ watch(chartOption, updateChart)
         <span class="spinner" :aria-label="t('chart.curveLoading')"></span>
       </div>
     </div>
-  </section>
+  </SpotlightCard>
 </template>

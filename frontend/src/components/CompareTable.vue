@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { formatKwh, formatPeople, formatTemp } from '../utils/format'
+import SpotlightCard from './SpotlightCard.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -58,9 +59,11 @@ const subtitle = computed(() => {
 </script>
 
 <template>
-  <section
+  <SpotlightCard
     class="card compare-card"
     :class="{ 'analysis-compare': props.variant === 'analysis' }"
+    role="region"
+    spotlight-color="#22c55e"
     :aria-label="t('compare.aria')"
   >
     <div class="compare-header">
@@ -109,5 +112,5 @@ const subtitle = computed(() => {
         </tbody>
       </table>
     </div>
-  </section>
+  </SpotlightCard>
 </template>

@@ -2,6 +2,7 @@
 import { computed, onMounted } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import DailyProfileChart from '../components/DailyProfileChart.vue'
+import SpotlightCard from '../components/SpotlightCard.vue'
 import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { formatKwh, formatNumber, formatPeople, formatPeriodCn } from '../utils/format'
@@ -101,7 +102,11 @@ onMounted(() => {
 <template>
   <div class="predict-page">
     <section class="predict-layout">
-      <div class="predict-form-card">
+      <SpotlightCard
+        class="predict-form-card"
+        role="region"
+        spotlight-color="#8b5cf6"
+      >
         <span class="form-kicker">
           <AppIcon name="sparkles" :size="10" />
           REFIT · 2-STAGE FORECAST
@@ -176,9 +181,13 @@ onMounted(() => {
         </button>
 
         <p v-if="modelSummary" class="predict-model-note">{{ modelSummary }}</p>
-      </div>
+      </SpotlightCard>
 
-      <div class="predict-result">
+      <SpotlightCard
+        class="predict-result"
+        role="region"
+        spotlight-color="#9bf0ff"
+      >
         <div class="result-top">
           <span class="result-label">
             <AppIcon name="bolt" :size="12" />
@@ -244,7 +253,7 @@ onMounted(() => {
         <p class="result-note">
           {{ t('predict.note', { location: prediction?.location ?? t('predict.locationDefault') }) }}
         </p>
-      </div>
+      </SpotlightCard>
     </section>
 
     <DailyProfileChart
@@ -254,7 +263,12 @@ onMounted(() => {
       :loading="state.prediction.loading"
     />
 
-    <section v-else-if="selectedMonthData" class="card predict-no-curve">
+    <SpotlightCard
+      v-else-if="selectedMonthData"
+      class="card predict-no-curve"
+      role="region"
+      spotlight-color="#0a84ff"
+    >
       <span class="predict-no-curve-icon"><AppIcon name="info" :size="16" /></span>
       <div>
         <h2>{{ t('predict.noCurveTitle') }}</h2>
@@ -262,7 +276,7 @@ onMounted(() => {
           {{ t('predict.noCurveBefore') }}<code>refit_hourly_total.csv</code>{{ t('predict.noCurveAfter') }}
         </p>
       </div>
-    </section>
+    </SpotlightCard>
 
     <ul v-if="visibleWarnings.length" class="predict-warnings">
       <li v-for="warning in visibleWarnings" :key="warning">

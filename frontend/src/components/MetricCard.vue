@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
 import SparklineChart from './SparklineChart.vue'
+import SpotlightCard from './SpotlightCard.vue'
 
 export interface DashboardMetric {
   label: string
@@ -21,8 +22,11 @@ defineProps<{
 </script>
 
 <template>
-  <article
+  <SpotlightCard
     class="metric-card"
+    role="article"
+    :aria-label="metric.label"
+    :spotlight-color="metric.color"
     :style="{
       '--metric-color': metric.color,
       '--metric-soft': metric.soft
@@ -44,5 +48,5 @@ defineProps<{
       :values="sparklineValues"
       :color="metric.color"
     />
-  </article>
+  </SpotlightCard>
 </template>

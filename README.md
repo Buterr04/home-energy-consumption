@@ -1,6 +1,11 @@
 <div align="center"> 
 <h1>home-energy-consumption</h1>
 <p>
+  <a href="./README.md">简体中文</a>
+  ·
+  <a href="./README_EN.md">English</a>
+</p>
+<p>
   <img src="https://img.shields.io/github/stars/Buterr04/home-energy-consumption.svg?style=social">
   <img src="https://img.shields.io/github/issues/Buterr04/home-energy-consumption.svg">
   <img src="https://img.shields.io/github/license/Buterr04/home-energy-consumption.svg">
@@ -8,7 +13,7 @@
   <img src="https://img.shields.io/badge/Framework-FastAPI-green?logo=fastapi&logoColor=white">
   <img src="https://img.shields.io/badge/Frontend-Vue%203%20%2B%20Vite-42b883?logo=vuedotjs&logoColor=white">
   <img src="https://img.shields.io/badge/Database-SQLite-lightgrey?logo=sqlite&logoColor=white">
-  <img src="https://img.shields.io/badge/Animation%20Library-ReactBits-blueviolet?logo=react&logoColor=white">
+  <img src="https://img.shields.io/badge/Animation%20Library-Vue%20Bits-blueviolet?logo=vuedotjs&logoColor=white">
   
   </p>
   <img src=https://socialify.git.ci/Buterr04/home-energy-consumption/image?custom_language=Python&issues=1&language=1&name=1&owner=1&stargazers=1&theme=Light />
@@ -42,6 +47,8 @@ iPadOS 半透明侧栏风格的静态单文件视觉稿在 `prototype/ipados-vue
 
 正式前端位于 `frontend/`，使用 Vue 3、TypeScript、Vite、Vue Router 和 ECharts。界面为全屏 iPadOS 半透明侧栏布局，包含能源总览、用电分析、智能预测、报告中心和管理员控制台；趋势、24 小时曲线、电器构成、迷你趋势和环形占比统一由 ECharts 按需渲染。
 
+界面卡片统一接入 Vue Bits 官方 Spotlight Card（`frontend/src/components/SpotlightCard.vue`）：光斑跟随指针、靠近卡片边缘时显示描边高光，并支持邻近感应、按压闪光和 `prefers-reduced-motion`。覆盖登录页展示卡与登录表单、总览指标/趋势/评分/电器占比/对比/洞察、分析页拆解与质量卡、预测页表单/结果/曲线、报表页卡片，以及管理员统计与管理卡片。组件支持通过 `as` 指定根标签，因此登录表单仍保留原生 `<form>` 提交语义。
+
 界面支持中文 / English 即时切换：登录页右上角和登录后的顶部工具栏均提供语言按钮，选择会保存在浏览器 `localStorage` 中，日期、人数、电器名称、图表提示和状态消息会同步切换。
 
 ```bash
@@ -66,6 +73,136 @@ npm run build
 ```
 
 `frontend/dist/` 是可直接部署的静态产物。`prototype/ipados-vue.html` 作为已确认的视觉参考保留，不参与正式构建。
+
+## Deployment
+
+生产环境推荐同源部署：Nginx 托管 `frontend/dist/`，并把 `/api/` 反向代理到本机 Uvicorn。SQLite 数据库、导入数据源和天气缓存都应放在服务器持久磁盘上；当前后端只支持 SQLite，建议运行单个 Uvicorn 进程，避免多进程并发写入造成锁竞争。
+
+前置要求：Python 3.11+、Node.js 20 LTS、Nginx。
+
+注意：`models/*.joblib` 被 `.gitignore` 忽略。部署时必须单独把以下模型文件上传到服务器：
+
+```text
+models/refit-v1/stage1_history_ridge.joblib
+models/refit-v1/stage2_shared_lr_gapaware.joblib
+```
+
+### 1. 后端环境
+
+```bash
+cd /srv/watthome
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+编辑 `.env`，至少确认以下配置：
+
+```dotenv
+DATABASE_URL=sqlite:////srv/watthome/app.db
+JWT_SECRET=replace-this-secret-with-at-least-32-bytes
+ACCESS_TOKEN_EXPIRE_MINUTES=60
+PREDICTION_MODEL_DIR=/srv/watthome/models/refit-v1
+WEATHER_CACHE_PATH=/srv/watthome/cache/weather_loughborough.json
+DATA_SOURCES_DIR=/srv/watthome/data_sources
+CORS_ORIGINS=["https://energy.example.com"]
+```
+
+`app.db` 所在目录、`data_sources/` 和 `cache/` 必须对运行后端服务的系统用户可写。首次部署或需要重建数据时执行：
+
+```bash
+python -m app.scripts.bootstrap --reset \
+  --csv /srv/watthome/data/household_electricity_consumption.csv
+```
+
+已有生产数据库不要使用 `--reset`；只需确认 `models/refit-v1/` 中两个 `.joblib` 文件存在，并直接启动服务。
+
+### 2. 后端服务
+
+可使用 systemd 管理 Uvicorn：
+
+```ini
+[Unit]
+Description=WattHome API
+After=network.target
+
+[Service]
+User=watthome
+Group=watthome
+WorkingDirectory=/srv/watthome
+ExecStart=/srv/watthome/.venv/bin/uvicorn main:app \
+  --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+保存为 `/etc/systemd/system/watthome.service` 后执行：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now watthome
+sudo systemctl status watthome
+```
+
+### 3. 前端构建
+
+```bash
+cd /srv/watthome/frontend
+npm ci
+VITE_API_BASE_URL=/api/v1 npm run build
+sudo mkdir -p /var/www/watthome
+sudo cp -r dist/. /var/www/watthome/
+```
+
+`VITE_API_BASE_URL` 在构建时写入前端产物。前后端同域时保持 `/api/v1`；前后端分域部署时改为后端的完整地址，例如 `https://api.example.com/api/v1`。
+
+### 4. Nginx
+
+```nginx
+server {
+    listen 80;
+    server_name energy.example.com;
+
+    root /var/www/watthome;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+检查并重载 Nginx：
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+为域名配置 HTTPS 后，将 `CORS_ORIGINS` 同步为实际访问地址并重启后端。若前后端分域部署，除了设置 `VITE_API_BASE_URL`，还必须把前端域名加入 `CORS_ORIGINS`。
+
+### 5. 持久化与备份
+
+需要备份或迁移的运行时数据：
+
+- `app.db` 及可能存在的 `app.db-wal`、`app.db-shm`
+- `data_sources/`（包含导入的数据源和 `sources.json`）
+- `cache/`（天气缓存）
+- `.env` 和 `models/refit-v1/*.joblib`
+
+备份 SQLite 时建议先停止服务，或使用 `sqlite3 app.db ".backup 'backup.db'"`，避免只复制主文件而遗漏 WAL 中的未合并数据。前端 `dist/` 是构建产物，可在每次发布时重新生成。
 
 如果数据集不在仓库默认搜索路径，显式传入：
 

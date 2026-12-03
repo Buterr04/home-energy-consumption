@@ -6,6 +6,7 @@ import CompareTable from '../components/CompareTable.vue'
 import InsightList from '../components/InsightList.vue'
 import MetricCard, { type DashboardMetric } from '../components/MetricCard.vue'
 import RadialGaugeChart from '../components/RadialGaugeChart.vue'
+import SpotlightCard from '../components/SpotlightCard.vue'
 import TrendChart from '../components/TrendChart.vue'
 import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
@@ -169,7 +170,12 @@ const validPeriodCount = computed(
       <TrendChart />
 
       <aside class="rail">
-        <section class="score-card" :aria-label="t('overview.scoreAria')">
+        <SpotlightCard
+          class="score-card"
+          role="region"
+          spotlight-color="#b9e56d"
+          :aria-label="t('overview.scoreAria')"
+        >
           <div class="score-head">
             <span class="score-label">
               <AppIcon name="leaf" :size="13" />
@@ -216,7 +222,7 @@ const validPeriodCount = computed(
             </span>
             <span>{{ t('overview.validPeriods') }} <strong>{{ validPeriodCount }}</strong></span>
           </div>
-        </section>
+        </SpotlightCard>
 
         <ApplianceDonut />
       </aside>

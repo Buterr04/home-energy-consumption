@@ -12,6 +12,7 @@ import {
 } from '../utils/format'
 import { echarts, type ChartInstance } from '../utils/echarts'
 import AppIcon from './AppIcon.vue'
+import SpotlightCard from './SpotlightCard.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -319,7 +320,12 @@ watch(chartOption, updateChart)
 </script>
 
 <template>
-  <section class="card trend-card" :aria-label="t('trend.aria')">
+  <SpotlightCard
+    class="card trend-card"
+    role="region"
+    spotlight-color="#0a84ff"
+    :aria-label="t('trend.aria')"
+  >
     <header class="card-heading">
       <div>
         <h2>{{ props.title || t('trend.title') }}</h2>
@@ -392,5 +398,5 @@ watch(chartOption, updateChart)
         <span class="spinner" :aria-label="t('trend.loadingAria')"></span>
       </div>
     </div>
-  </section>
+  </SpotlightCard>
 </template>

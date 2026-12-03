@@ -11,6 +11,7 @@ import type {
   Role
 } from '../api/types'
 import AppIcon from '../components/AppIcon.vue'
+import SpotlightCard from '../components/SpotlightCard.vue'
 import { currentLocaleTag, t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
 import { formatDataSourceName, formatNumber, formatPeople } from '../utils/format'
@@ -328,26 +329,26 @@ onMounted(() => {
 <template>
   <div class="admin-view">
     <section class="admin-stats" :aria-label="t('admin.overviewAria')">
-      <article class="admin-stat">
+      <SpotlightCard class="admin-stat" role="article" spotlight-color="#0a84ff">
         <span class="admin-stat-icon blue"><AppIcon name="shield" :size="15" /></span>
         <span><small>{{ t('admin.systemUsers') }}</small><strong>{{ formatNumber(users.length) }}</strong></span>
         <em>{{ t('admin.activeCount', { count: activeUsers }) }}</em>
-      </article>
-      <article class="admin-stat">
+      </SpotlightCard>
+      <SpotlightCard class="admin-stat" role="article" spotlight-color="#22c55e">
         <span class="admin-stat-icon green"><AppIcon name="home" :size="15" /></span>
         <span><small>{{ t('admin.allHomes') }}</small><strong>{{ formatNumber(households.length) }}</strong></span>
         <em>{{ t('admin.assignedCount', { count: assignedHouseholds }) }}</em>
-      </article>
-      <article class="admin-stat">
+      </SpotlightCard>
+      <SpotlightCard class="admin-stat" role="article" spotlight-color="#ff9f0a">
         <span class="admin-stat-icon orange"><AppIcon name="database" :size="15" /></span>
         <span><small>{{ t('admin.unassignedHomes') }}</small><strong>{{ formatNumber(unassignedHouseholds) }}</strong></span>
         <em>{{ t('admin.unassignedHint') }}</em>
-      </article>
-      <article class="admin-stat">
+      </SpotlightCard>
+      <SpotlightCard class="admin-stat" role="article" spotlight-color="#8b5cf6">
         <span class="admin-stat-icon violet"><AppIcon name="refresh" :size="15" /></span>
         <span><small>{{ t('admin.importBatches') }}</small><strong>{{ formatNumber(importTotal) }}</strong></span>
         <em>{{ t('admin.importHint') }}</em>
-      </article>
+      </SpotlightCard>
     </section>
 
     <div v-if="pageError" class="admin-page-error">
@@ -357,7 +358,11 @@ onMounted(() => {
     </div>
 
     <div class="admin-grid">
-      <section class="card admin-users-card">
+      <SpotlightCard
+        class="card admin-users-card"
+        role="region"
+        spotlight-color="#0a84ff"
+      >
         <div class="admin-card-head">
           <div>
             <h2>{{ t('admin.usersTitle') }}</h2>
@@ -440,10 +445,14 @@ onMounted(() => {
             </tbody>
           </table>
         </div>
-      </section>
+      </SpotlightCard>
 
       <aside class="admin-side">
-        <section class="card admin-datasource-card">
+        <SpotlightCard
+          class="card admin-datasource-card"
+          role="region"
+          spotlight-color="#ff9f0a"
+        >
           <div class="admin-card-head compact">
             <div>
               <h2>{{ t('admin.sourcesTitle') }}</h2>
@@ -491,9 +500,13 @@ onMounted(() => {
             </div>
             <p v-if="!dataSources.length" class="admin-empty">{{ t('admin.noSources') }}</p>
           </div>
-        </section>
+        </SpotlightCard>
 
-        <section class="card admin-import-card">
+        <SpotlightCard
+          class="card admin-import-card"
+          role="region"
+          spotlight-color="#8b5cf6"
+        >
           <div class="admin-card-head compact">
             <div>
               <h2>{{ t('admin.newSourceTitle') }}</h2>
@@ -563,9 +576,13 @@ onMounted(() => {
               <div><dt>{{ t('admin.qualityFlagged') }}</dt><dd>{{ formatNumber(importResult.quality_flagged_rows) }}</dd></div>
             </dl>
           </div>
-        </section>
+        </SpotlightCard>
 
-        <section class="card admin-history-card">
+        <SpotlightCard
+          class="card admin-history-card"
+          role="region"
+          spotlight-color="#22c55e"
+        >
           <div class="admin-card-head compact">
             <div>
               <h2>{{ t('admin.recentImports') }}</h2>
@@ -587,7 +604,7 @@ onMounted(() => {
             </div>
             <p v-if="!imports.length" class="admin-empty">{{ t('admin.noImports') }}</p>
           </div>
-        </section>
+        </SpotlightCard>
       </aside>
     </div>
 

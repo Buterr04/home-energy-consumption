@@ -10,6 +10,7 @@ import {
   formatPeriodCn
 } from '../utils/format'
 import { echarts, type ChartInstance } from '../utils/echarts'
+import SpotlightCard from './SpotlightCard.vue'
 
 const store = useEnergyStore()
 const state = store.state
@@ -159,7 +160,12 @@ watch(chartOption, updateChart)
 </script>
 
 <template>
-  <section class="card mix-card" :aria-label="t('donut.series')">
+  <SpotlightCard
+    class="card mix-card"
+    role="region"
+    spotlight-color="#ff9f0a"
+    :aria-label="t('donut.series')"
+  >
     <div class="compact-card-head">
       <h2>{{ t('donut.title') }}</h2>
       <span>{{ caption }}</span>
@@ -196,5 +202,5 @@ watch(chartOption, updateChart)
         </p>
       </div>
     </div>
-  </section>
+  </SpotlightCard>
 </template>

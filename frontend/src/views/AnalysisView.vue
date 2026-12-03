@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import CompareTable from '../components/CompareTable.vue'
 import RadialGaugeChart from '../components/RadialGaugeChart.vue'
+import SpotlightCard from '../components/SpotlightCard.vue'
 import TrendChart from '../components/TrendChart.vue'
 import { t } from '../i18n'
 import { useEnergyStore } from '../stores/energy'
@@ -66,7 +67,11 @@ const mixCaption = computed(() => {
     </div>
 
     <div class="analysis-lower">
-      <section class="card breakdown-detail">
+      <SpotlightCard
+        class="card breakdown-detail"
+        role="region"
+        spotlight-color="#0a84ff"
+      >
         <div class="breakdown-head">
           <div>
             <h2>{{ t('analysis.breakdownTitle') }}</h2>
@@ -99,9 +104,13 @@ const mixCaption = computed(() => {
             {{ t('analysis.aggregateOnly') }}
           </p>
         </div>
-      </section>
+      </SpotlightCard>
 
-      <section class="card quality-card">
+      <SpotlightCard
+        class="card quality-card"
+        role="region"
+        spotlight-color="#30a46c"
+      >
         <div class="quality-head">
           <h2>{{ t('analysis.coverageTitle') }}</h2>
           <p>{{ t('analysis.coverageSubtitle') }}</p>
@@ -128,7 +137,7 @@ const mixCaption = computed(() => {
             <div class="quality-row"><span>{{ t('analysis.avgPeople') }}</span><strong>{{ formatPeople(averagePeople) }}</strong></div>
           </div>
         </div>
-      </section>
+      </SpotlightCard>
     </div>
 
     <CompareTable variant="analysis" />
